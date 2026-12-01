@@ -13,7 +13,9 @@ use std::sync::Arc;
 use axum_server::tls_rustls::RustlsConfig;
 use tokio::sync::Semaphore;
 
-use rust_postgre::{AppState, build_router, config, repositories::import_repository};
+use rust_postgre::{
+    AppState, build_router, config, email::Mailer, repositories::import_repository,
+};
 
 #[tokio::main]
 async fn main() {
@@ -82,6 +84,8 @@ async fn main() {
         max_file_bytes: config.max_file_bytes,
         cors_origin: config.cors_origin,
         import_permits: Arc::new(Semaphore::new(config.max_concurrent_imports)),
+        mailer: Mailer::from_config(config.resend_api_key, config.email_from),
+        app_base_url: config.app_base_url,
     };
 
     // 6. Costruisce il Router

@@ -10,7 +10,7 @@
 /// NON sa nulla di HTTP: non usa Request/Response di Axum.
 /// Riceve tipi semplici (stringhe, struct) e restituisce Result<T, AppError>.
 use axum::http::StatusCode;
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use sqlx::PgPool;
 
@@ -198,15 +198,33 @@ pub fn validate_jwt(token: &str, jwt_secret: &str) -> Result<Claims, AppError> {
     Ok(token_data.claims)
 }
 
-/// Verifica che l'utente del token esista ancora e sia attivo.
+/// Verifica che la sessione del token sia ancora valida: l'utente esiste, è attivo e non ha
+/// reimpostato la password dopo l'emissione del token (`iat`).
 ///
-/// Un account eliminato o disattivato dopo l'emissione del token → `401 UNAUTHORIZED`.
-pub async fn ensure_active_user(pool: &PgPool, user_id: i64) -> Result<(), AppError> {
-    match user_repository::find_is_active(pool, user_id).await? {
-        Some(true) => Ok(()),
+/// Altrimenti → `401 UNAUTHORIZED`.
+pub async fn ensure_valid_session(
+    pool: &PgPool,
+    user_id: i64,
+    issued_at: usize,
+) -> Result<(), AppError> {
+    match user_repository::find_session_state(pool, user_id).await? {
+        Some((true, changed_at)) if !issued_before(issued_at, changed_at) => Ok(()),
+        Some((true, _)) => Err(AppError::Unauthorized(
+            "Sessione scaduta: la password è stata reimpostata".to_string(),
+        )),
         _ => Err(AppError::Unauthorized(
             "Utente non trovato o disattivato".to_string(),
         )),
+    }
+}
+
+/// `true` se un token emesso a `issued_at` (secondi Unix) precede il cambio di password.
+/// Il confronto è al secondo, la risoluzione di `iat`: un login nello stesso secondo del
+/// reset resta valido.
+fn issued_before(issued_at: usize, changed_at: Option<DateTime<Utc>>) -> bool {
+    match changed_at {
+        Some(changed_at) => (issued_at as i64) < changed_at.timestamp(),
+        None => false,
     }
 }
 

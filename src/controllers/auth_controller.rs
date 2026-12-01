@@ -10,10 +10,12 @@
 /// NON fanno query al DB — le fa il repository.
 use axum::{Json, extract::State, http::StatusCode};
 
-use crate::dto::auth::{LoginRequest, RegisterRequest};
+use crate::dto::auth::{
+    ForgotPasswordRequest, LoginRequest, RegisterRequest, ResetPasswordRequest,
+};
 use crate::errors::AppError;
 use crate::extractors::AppJson;
-use crate::services::auth_service;
+use crate::services::{auth_service, password_reset_service};
 
 /// AppState condiviso tra tutti gli handler tramite Arc.
 /// Axum lo inietta automaticamente con `State(state)`.
@@ -60,4 +62,36 @@ pub async fn login(
     .await?;
 
     Ok(Json(serde_json::json!(response)))
+}
+
+/// POST /api/auth/forgot-password
+///
+/// Invia il link di reset all'email indicata, se registrata.
+/// Risponde sempre 204 No Content (anche per email sconosciute).
+pub async fn forgot_password(
+    State(state): State<AppState>,
+    AppJson(req): AppJson<ForgotPasswordRequest>,
+) -> Result<StatusCode, AppError> {
+    password_reset_service::request_reset(
+        &state.pool,
+        &state.mailer,
+        &state.app_base_url,
+        &req.email,
+    )
+    .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// POST /api/auth/reset-password
+///
+/// Imposta la nuova password con il token del link: 204 No Content, oppure
+/// `400 INVALID_RESET_TOKEN` se il link non è valido, è scaduto o è già stato usato.
+pub async fn reset_password(
+    State(state): State<AppState>,
+    AppJson(req): AppJson<ResetPasswordRequest>,
+) -> Result<StatusCode, AppError> {
+    password_reset_service::reset_password(&state.pool, &req.token, req.password).await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }

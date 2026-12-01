@@ -1,6 +1,6 @@
 [package]
 name = "rust_postgre"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -54,6 +54,13 @@ quick-xml = "0.37"
 
 # Parsing FIT (Garmin, Coros)
 fitparser = "0.12"
+
+# Client HTTP per l'invio delle email (API di Resend). rustls con ring, come il resto del
+# progetto: niente OpenSSL e niente aws-lc-rs (vedi tests/tls_tests.rs)
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+# Generazione del token di reset della password (generatore crittografico del sistema)
+rand = "0.8"
 
 # Lettura di archivi ZIP (test sui file reali, upload nel Task 6)
 zip = { version = "2", default-features = false, features = ["deflate"] }

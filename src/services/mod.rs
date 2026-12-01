@@ -14,5 +14,6 @@ pub mod auth_service;
 pub mod coach_link_service;
 pub mod date_bounds;
 pub mod import_service;
+pub mod password_reset_service;
 pub mod stats_service;
 pub mod user_service;

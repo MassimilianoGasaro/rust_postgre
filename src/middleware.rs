@@ -4,7 +4,8 @@
 /// Questo middleware:
 /// 1. Legge l'header `Authorization: Bearer <token>`
 /// 2. Valida il JWT tramite auth_service::validate_jwt
-/// 3. Verifica a DB che l'utente esista ancora e sia attivo
+/// 3. Verifica a DB che l'utente esista ancora, sia attivo e non abbia reimpostato la
+///    password dopo l'emissione del token
 /// 4. Se valido: inietta i Claims nell'handler via Extension
 /// 5. Altrimenti: blocca la request con 401 Unauthorized
 ///
@@ -47,9 +48,9 @@ pub async fn auth_middleware(
     // Valida il JWT — se scaduto o manomesso → AppError::Unauthorized
     let claims = auth_service::validate_jwt(token, &state.jwt_secret)?;
 
-    // Un token resta valido fino alla scadenza: l'account potrebbe nel
-    // frattempo essere stato eliminato o disattivato
-    auth_service::ensure_active_user(&state.pool, claims.sub).await?;
+    // Un token resta valido fino alla scadenza: l'account potrebbe nel frattempo essere
+    // stato eliminato o disattivato, o la password reimpostata (sessioni da chiudere)
+    auth_service::ensure_valid_session(&state.pool, claims.sub, claims.iat).await?;
 
     // Inserisce i claims nella request come Extension
     // Gli handler possono estrarli con: Extension(claims): Extension<Claims>
