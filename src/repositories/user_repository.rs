@@ -7,6 +7,7 @@
 /// sqlx verifica le query a COMPILE TIME contro il DB reale
 /// quando usi la macro `sqlx::query_as!` — errori SQL = errori di compilazione.
 use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgPool};
 
 use crate::errors::AppError;
@@ -97,13 +98,54 @@ pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<User>, AppError
     Ok(user)
 }
 
-/// Stato `is_active` dell'utente; `None` se l'utente non esiste.
-pub async fn find_is_active(pool: &PgPool, id: i64) -> Result<Option<bool>, AppError> {
-    let active = sqlx::query_scalar!("SELECT is_active FROM users WHERE id = $1", id)
-        .fetch_optional(pool)
-        .await?;
+/// Stato dell'account rilevante per le sessioni: `(is_active, password_changed_at)`.
+/// `None` se l'utente non esiste.
+pub async fn find_session_state(
+    pool: &PgPool,
+    id: i64,
+) -> Result<Option<(bool, Option<DateTime<Utc>>)>, AppError> {
+    let row = sqlx::query!(
+        "SELECT is_active, password_changed_at FROM users WHERE id = $1",
+        id
+    )
+    .fetch_optional(pool)
+    .await?;
 
-    Ok(active)
+    Ok(row.map(|r| (r.is_active, r.password_changed_at)))
+}
+
+/// Imposta una nuova password dopo un reset (dentro la transazione del chiamante):
+/// aggiorna anche `password_changed_at`, che invalida i JWT emessi prima.
+pub async fn set_password_after_reset(
+    conn: &mut PgConnection,
+    id: i64,
+    password_hash: &str,
+) -> Result<(), AppError> {
+    sqlx::query!(
+        r#"
+        UPDATE users
+        SET password_hash = $2, password_changed_at = NOW(), updated_at = NOW()
+        WHERE id = $1
+        "#,
+        id,
+        password_hash
+    )
+    .execute(conn)
+    .await?;
+
+    Ok(())
+}
+
+/// Lingua del profilo (`it` / `en`); `it` se il profilo non esiste.
+pub async fn language_of(pool: &PgPool, user_id: i64) -> Result<String, AppError> {
+    let language = sqlx::query_scalar!(
+        "SELECT language FROM user_profiles WHERE user_id = $1",
+        user_id
+    )
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(language.unwrap_or_else(|| "it".to_string()))
 }
 
 /// Crea un nuovo utente nel DB (dentro la transazione del chiamante).

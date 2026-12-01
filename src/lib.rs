@@ -7,6 +7,7 @@
 pub mod config;
 pub mod controllers;
 pub mod dto;
+pub mod email;
 pub mod errors;
 pub mod extractors;
 pub mod middleware;
@@ -61,6 +62,10 @@ pub struct AppState {
     /// Permessi per l'elaborazione degli import: al massimo `MAX_CONCURRENT_IMPORTS`
     /// import elaborati in parallelo, gli altri restano `processing` in attesa
     pub import_permits: Arc<Semaphore>,
+    /// Invio delle email (Resend, log o memoria nei test)
+    pub mailer: email::Mailer,
+    /// Indirizzo del client, usato per i link nelle email (es. `https://app.vo2maxxy.com`)
+    pub app_base_url: String,
 }
 
 /// Costruisce e restituisce il Router dell'applicazione.
@@ -81,8 +86,12 @@ pub fn build_router(state: AppState) -> Router {
     let auth_routes = Router::new()
         .route("/register", post(auth_controller::register))
         // POST /api/auth/register → registra un nuovo utente
-        .route("/login", post(auth_controller::login));
-    // POST /api/auth/login → autentica e restituisce il JWT
+        .route("/login", post(auth_controller::login))
+        // POST /api/auth/login → autentica e restituisce il JWT
+        .route("/forgot-password", post(auth_controller::forgot_password))
+        // POST /api/auth/forgot-password → invia per email il link di reset della password
+        .route("/reset-password", post(auth_controller::reset_password));
+    // POST /api/auth/reset-password → nuova password con il token del link
 
     // ── Route PROTETTE — richiedono JWT valido nell'header ─────────────────
     let user_routes = Router::new()
