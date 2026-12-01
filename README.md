@@ -59,6 +59,9 @@ istanza** del server sullo stesso database e sulla stessa cartella di upload.
 | `MAX_FILE_BYTES` | Dimensione massima di un singolo file, anche dentro uno ZIP (default 50 MiB) |
 | `MAX_CONCURRENT_IMPORTS` | Import elaborati in parallelo su tutto il server (default 2); gli altri restano `processing` in attesa |
 | `TLS_CERT_PATH`, `TLS_KEY_PATH` | Certificato e chiave PEM; se vuoti, certificato autofirmato |
+| `RESEND_API_KEY` | Chiave API di [Resend](https://resend.com) per inviare le email; se vuota le email non partono e il loro contenuto (link di reset compreso) viene scritto nel log |
+| `EMAIL_FROM` | Mittente delle email (default `vo2maxxy <noreply@vo2maxxy.com>`); il dominio deve essere verificato su Resend |
+| `APP_BASE_URL` | Indirizzo del client usato nei link delle email (default: `CORS_ORIGIN`, poi `http://localhost:4200`) |
 
 Limiti degli archivi ZIP: al massimo 50000 voci e 2 GiB non compressi in totale.
 
@@ -137,6 +140,8 @@ Tutte le route sono sotto il prefisso `/api`. Le route protette richiedono l'hea
 | GET | `/api/health` | pubblica | Verifica che il servizio sia attivo; restituisce anche la versione dell'API (`{"status":"ok","version":"X.Y.Z"}`) |
 | POST | `/api/auth/register` | pubblica | Registra un account (`athlete` o `coach`) e restituisce il JWT |
 | POST | `/api/auth/login` | pubblica | Autentica con email e password e restituisce il JWT |
+| POST | `/api/auth/forgot-password` | pubblica | Body `{"email": "..."}`: invia il link di reset della password (valido 1 ora, monouso). Risponde sempre 204, anche per email non registrate; al massimo un'email ogni 2 minuti per utente |
+| POST | `/api/auth/reset-password` | pubblica | Body `{"token": "...", "password": "..."}`: imposta la nuova password (204) e chiude le sessioni aperte; link non valido, scaduto o già usato → `400 INVALID_RESET_TOKEN` |
 | GET | `/api/users/me` | atleta, coach | Account e profilo dell'utente autenticato |
 | PATCH | `/api/users/me` | atleta, coach | Aggiornamento parziale di account e profilo (campo assente = invariato); per cambiare `email` o `password` serve `current_password` |
 | DELETE | `/api/users/me` | atleta, coach | Elimina il proprio account (204); body `{"current_password": "..."}` |

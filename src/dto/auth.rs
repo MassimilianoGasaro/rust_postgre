@@ -29,6 +29,19 @@ pub struct RegisterRequest {
     pub role: Role,
 }
 
+/// Richiesta del link di reset della password.
+#[derive(Debug, Deserialize)]
+pub struct ForgotPasswordRequest {
+    pub email: String,
+}
+
+/// Nuova password, con il token ricevuto nel link dell'email.
+#[derive(Debug, Deserialize)]
+pub struct ResetPasswordRequest {
+    pub token: String,
+    pub password: String,
+}
+
 /// Risposta restituita al client dopo login/registrazione.
 /// Contiene il token JWT e le info base dell'utente.
 /// NON contiene password_hash — mai.

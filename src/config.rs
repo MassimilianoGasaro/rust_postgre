@@ -50,6 +50,13 @@ pub struct Config {
     pub max_file_bytes: usize,
     /// Numero massimo di import elaborati in parallelo (su tutti gli utenti).
     pub max_concurrent_imports: usize,
+    /// Chiave API di Resend. Se assente le email non partono: il contenuto va nel log.
+    pub resend_api_key: Option<String>,
+    /// Mittente delle email (dominio verificato su Resend).
+    pub email_from: String,
+    /// Indirizzo del client per i link nelle email; se assente `CORS_ORIGIN`, poi
+    /// `http://localhost:4200`.
+    pub app_base_url: String,
 }
 
 impl Config {
@@ -102,6 +109,15 @@ impl Config {
                 .unwrap_or_else(|_| "2".to_string())
                 .parse()
                 .expect("MAX_CONCURRENT_IMPORTS deve essere un numero"),
+
+            resend_api_key: optional_env("RESEND_API_KEY"),
+
+            email_from: optional_env("EMAIL_FROM")
+                .unwrap_or_else(|| "vo2maxxy <noreply@vo2maxxy.com>".to_string()),
+
+            app_base_url: optional_env("APP_BASE_URL")
+                .or_else(|| optional_env("CORS_ORIGIN"))
+                .unwrap_or_else(|| "http://localhost:4200".to_string()),
         }
     }
 

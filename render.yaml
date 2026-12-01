@@ -25,3 +25,7 @@ services:
         value: "268435456"
       - key: MAX_CONCURRENT_IMPORTS
         value: "1"
+      # Invio email (Resend): finché è vuota, i link di reset finiscono nel log di Render.
+      # I link puntano a CORS_ORIGIN (oppure APP_BASE_URL, se impostata).
+      - key: RESEND_API_KEY
+        sync: false

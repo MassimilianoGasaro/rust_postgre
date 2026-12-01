@@ -6,7 +6,7 @@
 
 #![allow(dead_code)] // ogni file di test usa solo una parte degli helper
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::{
     Router,
@@ -14,6 +14,7 @@ use axum::{
     http::{Method, Request, StatusCode, header},
 };
 use http_body_util::BodyExt;
+use rust_postgre::email::{Email, Mailer};
 use rust_postgre::{AppState, build_router};
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
@@ -25,6 +26,9 @@ pub const TEST_JWT_SECRET: &str = "test-secret-test-secret-test-secret-0123";
 /// Boundary fisso dei corpi multipart costruiti nei test.
 const MULTIPART_BOUNDARY: &str = "----rust-postgre-test-boundary";
 
+/// Indirizzo del client usato nei link delle email di test.
+pub const TEST_APP_BASE_URL: &str = "http://app.test";
+
 /// Password usata da `TestApp::register`.
 pub const TEST_PASSWORD: &str = "password123";
 
@@ -34,6 +38,8 @@ pub struct TestApp {
     /// Directory upload temporanea — viene eliminata al drop di `TestApp`.
     pub upload_dir: tempfile::TempDir,
     pub pool: PgPool,
+    /// Email "inviate" dall'app (nessun invio reale).
+    pub outbox: Arc<Mutex<Vec<Email>>>,
 }
 
 /// Import elaborati in parallelo nell'app di test (come il default di `MAX_CONCURRENT_IMPORTS`).
@@ -48,6 +54,7 @@ pub fn test_app(pool: PgPool) -> TestApp {
 /// (0 → gli import restano `processing` in attesa di un permesso).
 pub fn test_app_with_import_permits(pool: PgPool, permits: usize) -> TestApp {
     let upload_dir = tempfile::tempdir().expect("impossibile creare la directory temporanea");
+    let outbox = Arc::new(Mutex::new(Vec::new()));
 
     let state = AppState {
         pool: pool.clone(),
@@ -59,12 +66,15 @@ pub fn test_app_with_import_permits(pool: PgPool, permits: usize) -> TestApp {
         max_file_bytes: 8 * 1024 * 1024,
         cors_origin: None,
         import_permits: Arc::new(Semaphore::new(permits)),
+        mailer: Mailer::Memory(outbox.clone()),
+        app_base_url: TEST_APP_BASE_URL.to_string(),
     };
 
     TestApp {
         router: build_router(state),
         upload_dir,
         pool,
+        outbox,
     }
 }
 
