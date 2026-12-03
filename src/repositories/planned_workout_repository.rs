@@ -331,6 +331,92 @@ pub async fn set_activity<'e>(
     Ok(result.rows_affected() > 0)
 }
 
+/// Allenamenti pianificati di `athlete_id` con data tra `from` e `to` (inclusi),
+/// per data, `created_at` e id.
+pub async fn list_in_range<'e>(
+    executor: impl PgExecutor<'e>,
+    athlete_id: i64,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<PlannedWorkoutRow>, AppError> {
+    let rows = sqlx::query_as!(
+        PlannedWorkoutRow,
+        r#"
+        SELECT id, athlete_id, created_by, date, sport, name, description,
+               steps AS "steps: Json<Vec<WorkoutElement>>",
+               planned_duration_s, duration_is_manual, planned_distance_m, distance_is_manual,
+               activity_id, created_at, updated_at
+        FROM planned_workouts
+        WHERE athlete_id = $1 AND date BETWEEN $2 AND $3
+        ORDER BY date, created_at, id
+        "#,
+        athlete_id,
+        from,
+        to
+    )
+    .fetch_all(executor)
+    .await?;
+
+    Ok(rows)
+}
+
+/// Riepilogo delle attività `activity_ids`, con il giorno locale nel fuso `timezone`
+/// (una sola query per l'intero elenco).
+pub async fn activity_summaries<'e>(
+    executor: impl PgExecutor<'e>,
+    activity_ids: &[i64],
+    timezone: &str,
+) -> Result<Vec<ActivitySummaryDto>, AppError> {
+    let summaries = sqlx::query_as!(
+        ActivitySummaryDto,
+        r#"
+        SELECT id, sport, name, start_time,
+               (start_time AT TIME ZONE $2)::date AS "local_date!",
+               elapsed_s, moving_s, distance_m
+        FROM activities
+        WHERE id = ANY($1)
+        "#,
+        activity_ids,
+        timezone
+    )
+    .fetch_all(executor)
+    .await?;
+
+    Ok(summaries)
+}
+
+/// Attività di `athlete_id` con giorno locale (fuso `timezone`) tra `from` e `to`
+/// (inclusi) non collegate ad alcun allenamento pianificato, per `start_time` e id.
+pub async fn list_unplanned_activities<'e>(
+    executor: impl PgExecutor<'e>,
+    athlete_id: i64,
+    from: NaiveDate,
+    to: NaiveDate,
+    timezone: &str,
+) -> Result<Vec<ActivitySummaryDto>, AppError> {
+    let activities = sqlx::query_as!(
+        ActivitySummaryDto,
+        r#"
+        SELECT a.id, a.sport, a.name, a.start_time,
+               (a.start_time AT TIME ZONE $4)::date AS "local_date!",
+               a.elapsed_s, a.moving_s, a.distance_m
+        FROM activities a
+        WHERE a.user_id = $1
+          AND (a.start_time AT TIME ZONE $4)::date BETWEEN $2 AND $3
+          AND NOT EXISTS (SELECT 1 FROM planned_workouts p WHERE p.activity_id = a.id)
+        ORDER BY a.start_time, a.id
+        "#,
+        athlete_id,
+        from,
+        to,
+        timezone
+    )
+    .fetch_all(executor)
+    .await?;
+
+    Ok(activities)
+}
+
 /// Riepilogo dell'attività `activity_id`, con il giorno locale nel fuso `timezone`.
 pub async fn activity_summary<'e>(
     executor: impl PgExecutor<'e>,

@@ -11,6 +11,7 @@ pub mod activity_service;
 /// NON conoscono HTTP — non usano Request/Response di Axum.
 /// Questo li rende riutilizzabili e testabili indipendentemente.
 pub mod auth_service;
+pub mod calendar_service;
 pub mod coach_link_service;
 pub mod date_bounds;
 pub mod import_service;

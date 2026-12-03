@@ -32,9 +32,9 @@ use tokio::sync::Semaphore;
 use tower_http::cors::CorsLayer;
 
 use controllers::{
-    activity_controller, auth_controller, coach_link_controller, fallback_controller,
-    health_controller, import_controller, planned_workout_controller, stats_controller,
-    user_controller, workout_template_controller,
+    activity_controller, auth_controller, calendar_controller, coach_link_controller,
+    fallback_controller, health_controller, import_controller, planned_workout_controller,
+    stats_controller, user_controller, workout_template_controller,
 };
 
 /// AppState — stato condiviso tra tutti gli handler.
@@ -84,6 +84,7 @@ pub struct AppState {
 ///   /api/stats → route protette (statistiche per intervallo di date)
 ///   /api/workout-templates → route protette (libreria personale di modelli di allenamento)
 ///   /api/planned-workouts → route protette (allenamenti pianificati sul calendario)
+///   /api/calendar → route protetta (pianificati e attività non pianificate di un periodo)
 pub fn build_router(state: AppState) -> Router {
     // ── Route PUBBLICHE — accessibili senza token ──────────────────────────
     let auth_routes = Router::new()
@@ -239,6 +240,15 @@ pub fn build_router(state: AppState) -> Router {
             middleware::auth_middleware,
         ));
 
+    // Calendario (protetta da JWT; atleta o coach con link attivo):
+    //   GET /api/calendar?from=&to=&athlete_id= → pianificati e attività non pianificate
+    let calendar_routes = Router::new()
+        .route("/calendar", get(calendar_controller::get))
+        .route_layer(from_fn_with_state(
+            state.clone(),
+            middleware::auth_middleware,
+        ));
+
     // ── Tutte le route applicative vivono sotto /api ───────────────────────
     let api = Router::new()
         .route("/health", get(health_controller::health))
@@ -249,7 +259,8 @@ pub fn build_router(state: AppState) -> Router {
         .merge(activity_routes)
         .merge(stats_routes)
         .merge(workout_template_routes)
-        .merge(planned_workout_routes);
+        .merge(planned_workout_routes)
+        .merge(calendar_routes);
 
     let cors_origin = state.cors_origin.clone();
 

@@ -1,0 +1,108 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id, athlete_id, created_by, date, sport, name, description,\n               steps AS \"steps: Json<Vec<WorkoutElement>>\",\n               planned_duration_s, duration_is_manual, planned_distance_m, distance_is_manual,\n               activity_id, created_at, updated_at\n        FROM planned_workouts\n        WHERE athlete_id = $1 AND date BETWEEN $2 AND $3\n        ORDER BY date, created_at, id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "athlete_id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "created_by",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 4,
+        "name": "sport",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "steps: Json<Vec<WorkoutElement>>",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 8,
+        "name": "planned_duration_s",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "duration_is_manual",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 10,
+        "name": "planned_distance_m",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 11,
+        "name": "distance_is_manual",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 12,
+        "name": "activity_id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 14,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "9cccc59ecd61285826e862e3f8c741d440bc5c7c120d5137e5aef6e95e63420c"
+}

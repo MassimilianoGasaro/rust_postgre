@@ -138,3 +138,27 @@ pub struct MovePlannedWorkoutRequest {
 pub struct LinkActivityRequest {
     pub activity_id: i64,
 }
+
+/// Query string di `GET /calendar`: entrambe le date sono obbligatorie (estremi inclusi,
+/// giorni nel fuso dell'atleta); se mancano la deserializzazione fallisce con
+/// `400 VALIDATION_FAILED`.
+#[derive(Debug, Deserialize)]
+pub struct CalendarQuery {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    /// Atleta di cui leggere il calendario (solo coach con link attivo)
+    pub athlete_id: Option<i64>,
+}
+
+/// Calendario di un atleta in un periodo.
+#[derive(Debug, Serialize)]
+pub struct CalendarDto {
+    pub athlete_id: i64,
+    pub timezone: String,
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    /// Allenamenti pianificati del periodo, per data, `created_at` e id.
+    pub planned_workouts: Vec<PlannedWorkoutDto>,
+    /// Attività svolte nel periodo non collegate ad alcun pianificato, per `start_time`.
+    pub unplanned_activities: Vec<ActivitySummaryDto>,
+}

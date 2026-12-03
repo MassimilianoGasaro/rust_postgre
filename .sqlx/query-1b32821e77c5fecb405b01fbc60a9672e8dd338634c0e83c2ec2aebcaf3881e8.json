@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT a.id, a.sport, a.name, a.start_time,\n               (a.start_time AT TIME ZONE $4)::date AS \"local_date!\",\n               a.elapsed_s, a.moving_s, a.distance_m\n        FROM activities a\n        WHERE a.user_id = $1\n          AND (a.start_time AT TIME ZONE $4)::date BETWEEN $2 AND $3\n          AND NOT EXISTS (SELECT 1 FROM planned_workouts p WHERE p.activity_id = a.id)\n        ORDER BY a.start_time, a.id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "sport",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "start_time",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "local_date!",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 5,
+        "name": "elapsed_s",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "moving_s",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "distance_m",
+        "type_info": "Float8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Date",
+        "Date",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      null,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "1b32821e77c5fecb405b01fbc60a9672e8dd338634c0e83c2ec2aebcaf3881e8"
+}
