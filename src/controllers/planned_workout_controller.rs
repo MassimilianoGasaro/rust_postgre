@@ -6,11 +6,13 @@
 ///   PUT    /planned-workouts/:id  → sostituisce il contenuto
 ///   PATCH  /planned-workouts/:id  → sposta a un'altra data
 ///   DELETE /planned-workouts/:id  → elimina (204)
+///   PUT    /planned-workouts/:id/activity → collega un'attività svolta
+///   DELETE /planned-workouts/:id/activity → scollega l'attività (204)
 use axum::{Json, extract::State, http::StatusCode};
 
 use crate::AppState;
 use crate::dto::workout::{
-    CreatePlannedWorkoutRequest, MovePlannedWorkoutRequest, PlannedWorkoutDto,
+    CreatePlannedWorkoutRequest, LinkActivityRequest, MovePlannedWorkoutRequest, PlannedWorkoutDto,
 };
 use crate::errors::AppError;
 use crate::extractors::{AppJson, AppPath};
@@ -70,5 +72,27 @@ pub async fn delete(
     AppPath(id): AppPath<i64>,
 ) -> Result<StatusCode, AppError> {
     planned_workout_service::delete(&state.pool, &auth, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// PUT /planned-workouts/:id/activity
+pub async fn link_activity(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    AppPath(id): AppPath<i64>,
+    AppJson(req): AppJson<LinkActivityRequest>,
+) -> Result<Json<PlannedWorkoutDto>, AppError> {
+    Ok(Json(
+        planned_workout_service::link_activity(&state.pool, &auth, id, req.activity_id).await?,
+    ))
+}
+
+/// DELETE /planned-workouts/:id/activity
+pub async fn unlink_activity(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    AppPath(id): AppPath<i64>,
+) -> Result<StatusCode, AppError> {
+    planned_workout_service::unlink_activity(&state.pool, &auth, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -25,7 +25,7 @@ use axum::{
     extract::DefaultBodyLimit,
     http::{HeaderValue, Method, header},
     middleware::{from_fn_with_state, map_response},
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
 };
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
@@ -215,6 +215,8 @@ pub fn build_router(state: AppState) -> Router {
     //   PUT    /api/planned-workouts/:id  → sostituisce il contenuto
     //   PATCH  /api/planned-workouts/:id  → sposta a un'altra data
     //   DELETE /api/planned-workouts/:id  → elimina (204)
+    //   PUT    /api/planned-workouts/:id/activity → collega un'attività svolta
+    //   DELETE /api/planned-workouts/:id/activity → scollega l'attività (204)
     let planned_workout_routes = Router::new()
         .route(
             "/planned-workouts",
@@ -226,6 +228,11 @@ pub fn build_router(state: AppState) -> Router {
                 .put(planned_workout_controller::replace)
                 .patch(planned_workout_controller::move_to)
                 .delete(planned_workout_controller::delete),
+        )
+        .route(
+            "/planned-workouts/:id/activity",
+            put(planned_workout_controller::link_activity)
+                .delete(planned_workout_controller::unlink_activity),
         )
         .route_layer(from_fn_with_state(
             state.clone(),

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE planned_workouts\n        SET activity_id = $2\n        WHERE activity_id IS NULL\n          AND id = (\n            SELECT p.id\n            FROM planned_workouts p\n            JOIN activities a ON a.id = $2 AND a.user_id = $1\n            WHERE p.athlete_id = $1\n              AND p.activity_id IS NULL\n              AND p.sport = a.sport\n              AND p.date = (a.start_time AT TIME ZONE $3)::date\n              AND NOT EXISTS (SELECT 1 FROM planned_workouts l WHERE l.activity_id = $2)\n            ORDER BY p.created_at, p.id\n            LIMIT 1\n          )\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9800132fc35fea4f34d45c64b28ccc23aea869e88846ba379a968b65a2f89893"
+}

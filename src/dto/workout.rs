@@ -132,3 +132,9 @@ pub struct CreatePlannedWorkoutRequest {
 pub struct MovePlannedWorkoutRequest {
     pub date: NaiveDate,
 }
+
+/// Body di `PUT /planned-workouts/:id/activity`.
+#[derive(Debug, Deserialize)]
+pub struct LinkActivityRequest {
+    pub activity_id: i64,
+}
