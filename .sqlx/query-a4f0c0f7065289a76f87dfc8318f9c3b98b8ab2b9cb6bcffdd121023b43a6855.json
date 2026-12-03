@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT (start_time AT TIME ZONE $3)::date AS \"local_date!\"\n        FROM activities\n        WHERE id = $1 AND user_id = $2\n        FOR KEY SHARE\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local_date!",
+        "type_info": "Date"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a4f0c0f7065289a76f87dfc8318f9c3b98b8ab2b9cb6bcffdd121023b43a6855"
+}

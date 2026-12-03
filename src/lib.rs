@@ -25,15 +25,16 @@ use axum::{
     extract::DefaultBodyLimit,
     http::{HeaderValue, Method, header},
     middleware::{from_fn_with_state, map_response},
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
 };
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
 use tower_http::cors::CorsLayer;
 
 use controllers::{
-    activity_controller, auth_controller, coach_link_controller, fallback_controller,
-    health_controller, import_controller, stats_controller, user_controller,
+    activity_controller, auth_controller, calendar_controller, coach_link_controller,
+    fallback_controller, health_controller, import_controller, planned_workout_controller,
+    stats_controller, user_controller, workout_template_controller,
 };
 
 /// AppState — stato condiviso tra tutti gli handler.
@@ -81,6 +82,9 @@ pub struct AppState {
 ///   /api/imports → route protette (upload di file di attività ed esito)
 ///   /api/activities → route protette (elenco e cancellazione attività)
 ///   /api/stats → route protette (statistiche per intervallo di date)
+///   /api/workout-templates → route protette (libreria personale di modelli di allenamento)
+///   /api/planned-workouts → route protette (allenamenti pianificati sul calendario)
+///   /api/calendar → route protetta (pianificati e attività non pianificate di un periodo)
 pub fn build_router(state: AppState) -> Router {
     // ── Route PUBBLICHE — accessibili senza token ──────────────────────────
     let auth_routes = Router::new()
@@ -184,6 +188,67 @@ pub fn build_router(state: AppState) -> Router {
             middleware::auth_middleware,
         ));
 
+    // Libreria di modelli di allenamento (protette da JWT, privati del proprietario):
+    //   GET    /api/workout-templates      → elenco (senza steps né description)
+    //   POST   /api/workout-templates      → crea un modello (201)
+    //   GET    /api/workout-templates/:id  → dettaglio
+    //   PUT    /api/workout-templates/:id  → sostituisce il contenuto
+    //   DELETE /api/workout-templates/:id  → elimina (204)
+    let workout_template_routes = Router::new()
+        .route(
+            "/workout-templates",
+            get(workout_template_controller::list).post(workout_template_controller::create),
+        )
+        .route(
+            "/workout-templates/:id",
+            get(workout_template_controller::get)
+                .put(workout_template_controller::replace)
+                .delete(workout_template_controller::delete),
+        )
+        .route_layer(from_fn_with_state(
+            state.clone(),
+            middleware::auth_middleware,
+        ));
+
+    // Allenamenti pianificati (protette da JWT; atleta o coach con link attivo):
+    //   POST   /api/planned-workouts      → pianifica un allenamento (201)
+    //   GET    /api/planned-workouts/:id  → dettaglio
+    //   PUT    /api/planned-workouts/:id  → sostituisce il contenuto
+    //   PATCH  /api/planned-workouts/:id  → sposta a un'altra data
+    //   DELETE /api/planned-workouts/:id  → elimina (204)
+    //   PUT    /api/planned-workouts/:id/activity → collega un'attività svolta
+    //   DELETE /api/planned-workouts/:id/activity → scollega l'attività (204)
+    let planned_workout_routes = Router::new()
+        .route(
+            "/planned-workouts",
+            post(planned_workout_controller::create),
+        )
+        .route(
+            "/planned-workouts/:id",
+            get(planned_workout_controller::get)
+                .put(planned_workout_controller::replace)
+                .patch(planned_workout_controller::move_to)
+                .delete(planned_workout_controller::delete),
+        )
+        .route(
+            "/planned-workouts/:id/activity",
+            put(planned_workout_controller::link_activity)
+                .delete(planned_workout_controller::unlink_activity),
+        )
+        .route_layer(from_fn_with_state(
+            state.clone(),
+            middleware::auth_middleware,
+        ));
+
+    // Calendario (protetta da JWT; atleta o coach con link attivo):
+    //   GET /api/calendar?from=&to=&athlete_id= → pianificati e attività non pianificate
+    let calendar_routes = Router::new()
+        .route("/calendar", get(calendar_controller::get))
+        .route_layer(from_fn_with_state(
+            state.clone(),
+            middleware::auth_middleware,
+        ));
+
     // ── Tutte le route applicative vivono sotto /api ───────────────────────
     let api = Router::new()
         .route("/health", get(health_controller::health))
@@ -192,7 +257,10 @@ pub fn build_router(state: AppState) -> Router {
         .merge(coach_link_routes)
         .merge(import_routes)
         .merge(activity_routes)
-        .merge(stats_routes);
+        .merge(stats_routes)
+        .merge(workout_template_routes)
+        .merge(planned_workout_routes)
+        .merge(calendar_routes);
 
     let cors_origin = state.cors_origin.clone();
 
@@ -210,7 +278,13 @@ pub fn build_router(state: AppState) -> Router {
             router.layer(
                 CorsLayer::new()
                     .allow_origin(origin)
-                    .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
+                    .allow_methods([
+                        Method::GET,
+                        Method::POST,
+                        Method::PUT,
+                        Method::PATCH,
+                        Method::DELETE,
+                    ])
                     .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]),
             )
         }

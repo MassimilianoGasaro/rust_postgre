@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE planned_workouts SET activity_id = NULL WHERE activity_id = $1 AND id <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "74f51994935ff6a4b3a7e20b0e9d9e511a32ba0705313184b9d4c93ecd7c9aec"
+}

@@ -12,7 +12,8 @@
 /// 2. per ogni elemento si crea un `import_item` e si decide l'esito:
 ///    rifiutato → `failed`; stesso SHA-256 già importato → `duplicate`;
 ///    parsing fallito → `failed`; stessa attività (sport + inizio ±60 s) →
-///    `duplicate`; altrimenti file salvato e attività inserita → `imported`;
+///    `duplicate`; altrimenti file salvato e attività inserita → `imported`
+///    (e collegata a un allenamento pianificato dello stesso giorno e sport);
 /// 3. alla fine l'import diventa `completed` e i file temporanei sono rimossi.
 ///
 /// Un errore inatteso su un elemento lo marca `failed`/`INTERNAL` e si prosegue.
@@ -36,7 +37,7 @@ use crate::models::import::ItemStatus;
 use crate::parsing::archive::{ArchiveLimits, Expanded, InputFile, expand_upload};
 use crate::parsing::parse;
 use crate::repositories::{activity_repository, import_repository};
-use crate::services::activity_service;
+use crate::services::{activity_service, planned_workout_service};
 use crate::storage;
 
 /// Tolleranza sull'orario di inizio per considerare due attività la stessa.
@@ -391,7 +392,20 @@ async fn import_file(ctx: &ImportContext, file: InputFile) -> Result<Outcome, Ap
     };
 
     match inserted {
-        Ok(id) => Ok(Outcome::Imported(id)),
+        Ok(id) => {
+            // Abbinamento con un allenamento pianificato: un errore non cambia l'esito
+            // dell'import (l'attività è già salvata)
+            if let Err(e) =
+                planned_workout_service::auto_link_activity(&ctx.pool, ctx.user_id, id).await
+            {
+                tracing::warn!(
+                    import_id = ctx.import_id,
+                    activity_id = id,
+                    "abbinamento con un allenamento pianificato fallito: {e}"
+                );
+            }
+            Ok(Outcome::Imported(id))
+        }
         Err(e) => {
             // Inserimento o commit falliti: il file appena salvato non deve restare orfano
             activity_service::remove_file_if_unreferenced(&ctx.pool, &ctx.upload_dir, &file_path)

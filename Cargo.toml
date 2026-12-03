@@ -17,7 +17,7 @@ axum-server = { version = "0.7", features = ["tls-rustls-no-provider"] }
 rcgen = "0.13"
 
 # Database (TLS con rustls: i Postgres gestiti come Neon richiedono sslmode=require)
-sqlx = { version = "0.8", features = ["postgres", "runtime-tokio", "tls-rustls", "macros", "chrono", "migrate"] }
+sqlx = { version = "0.8", features = ["postgres", "runtime-tokio", "tls-rustls", "macros", "chrono", "migrate", "json"] }
 
 # Runtime asincrono
 tokio = { version = "1", features = ["full"] }
