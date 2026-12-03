@@ -12,3 +12,4 @@ pub mod stats_repository;
 /// - Facile da testare (puoi mockare il repository)
 /// - Il codice business rimane pulito
 pub mod user_repository;
+pub mod workout_template_repository;

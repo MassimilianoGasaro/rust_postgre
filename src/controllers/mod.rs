@@ -10,3 +10,4 @@ pub mod health_controller;
 pub mod import_controller;
 pub mod stats_controller;
 pub mod user_controller;
+pub mod workout_template_controller;

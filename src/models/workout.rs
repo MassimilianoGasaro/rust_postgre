@@ -4,7 +4,9 @@
 /// La lista viene salvata come JSONB (`sqlx::types::Json<Vec<WorkoutElement>>`), quindi
 /// la forma serializzata qui è anche il formato scambiato con il client.
 /// `validate` applica i limiti e risolve i totali (durata/distanza pianificate).
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use sqlx::types::Json;
 
 use crate::errors::AppError;
 use crate::parsing::Sport;
@@ -93,6 +95,23 @@ pub struct ValidWorkout {
     pub duration_is_manual: bool,
     pub planned_distance_m: Option<f64>,
     pub distance_is_manual: bool,
+}
+
+/// Riga della tabella `workout_templates`.
+#[derive(Debug, Clone)]
+pub struct WorkoutTemplate {
+    pub id: i64,
+    pub owner_id: i64,
+    pub sport: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub steps: Json<Vec<WorkoutElement>>,
+    pub planned_duration_s: Option<i32>,
+    pub duration_is_manual: bool,
+    pub planned_distance_m: Option<f64>,
+    pub distance_is_manual: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
 }
 
 /// Valida l'input (limiti del calendario) e risolve durata e distanza pianificate:

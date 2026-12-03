@@ -1,0 +1,96 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO workout_templates (\n            owner_id, sport, name, description, steps,\n            planned_duration_s, duration_is_manual, planned_distance_m, distance_is_manual\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n        RETURNING id, owner_id, sport, name, description,\n                  steps AS \"steps: Json<Vec<WorkoutElement>>\",\n                  planned_duration_s, duration_is_manual, planned_distance_m, distance_is_manual,\n                  created_at, updated_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "owner_id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "sport",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "steps: Json<Vec<WorkoutElement>>",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 6,
+        "name": "planned_duration_s",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "duration_is_manual",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 8,
+        "name": "planned_distance_m",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 9,
+        "name": "distance_is_manual",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Int4",
+        "Bool",
+        "Float8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7192d6f2eca08cf4fb1b2f182feb6344d82b8e5b55fee8d1c7920f94870ad0ae"
+}
