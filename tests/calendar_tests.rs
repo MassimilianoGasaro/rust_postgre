@@ -196,3 +196,62 @@ async fn calendar_requires_authentication(pool: PgPool) {
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
 }
+
+#[sqlx::test]
+async fn coach_sees_athlete_timezone_not_own(pool: PgPool) {
+    let app = common::test_app(pool.clone());
+    let (athlete_id, athlete_token) = athlete(&app).await;
+    let (_, coach_token) = app
+        .register("coach@example.com", "allenatore", "coach")
+        .await;
+
+    let (status, body) = app
+        .request(
+            Method::POST,
+            "/api/coach-links",
+            Some(&athlete_token),
+            Some(json!({ "coach": "allenatore" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = app
+        .request(
+            Method::POST,
+            &format!("/api/coach-links/{}/accept", body["id"]),
+            Some(&coach_token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Il coach ha un fuso diverso (a New York sarebbe ancora il 10 gennaio)
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            "/api/users/me",
+            Some(&coach_token),
+            Some(json!({"timezone": "America/New_York"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // 23:30Z del 10 gennaio = 00:30 dell'11 a Roma (fuso dell'atleta)
+    let id = insert(&pool, athlete_id, "running", "2026-01-10T23:30:00Z", 1).await;
+
+    let query = format!("athlete_id={athlete_id}&from=2026-01-11&to=2026-01-11");
+    let (status, body) = calendar(&app, &coach_token, &query).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["timezone"], "Europe/Rome", "{body}");
+    let unplanned = body["unplanned_activities"].as_array().unwrap();
+    assert_eq!(unplanned.len(), 1, "{body}");
+    assert_eq!(unplanned[0]["id"], id);
+    assert_eq!(unplanned[0]["local_date"], "2026-01-11");
+
+    let query = format!("athlete_id={athlete_id}&from=2026-01-10&to=2026-01-10");
+    let (status, body) = calendar(&app, &coach_token, &query).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["unplanned_activities"].as_array().unwrap().is_empty(),
+        "{body}"
+    );
+}

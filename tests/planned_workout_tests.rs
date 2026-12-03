@@ -511,3 +511,145 @@ async fn replace_changes_content_not_date(pool: PgPool) {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }
+
+#[sqlx::test]
+async fn linked_coach_can_put_patch_delete(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (athlete_id, athlete_token) = athlete(&app).await;
+    let (_, coach_token, _) = linked_coach(&app, &athlete_token).await;
+    let (status, planned) = create(
+        &app,
+        &coach_token,
+        json!({"athlete_id":athlete_id,"date":"2026-12-07","sport":"running","name":"Lungo"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{planned}");
+    let id = planned["id"].as_i64().unwrap();
+
+    // PUT: il coach sostituisce il contenuto, l'atleta lo vede
+    let (status, body) = app
+        .request(
+            Method::PUT,
+            &url(id),
+            Some(&coach_token),
+            Some(json!({"sport":"cycling","name":"Giro","steps":steps()})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, got) = app
+        .request(Method::GET, &url(id), Some(&athlete_token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    assert_eq!(got["name"], "Giro");
+    assert_eq!(got["sport"], "cycling");
+
+    // PATCH: il coach sposta la data, l'atleta la vede
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            &url(id),
+            Some(&coach_token),
+            Some(json!({"date":"2026-12-09"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, got) = app
+        .request(Method::GET, &url(id), Some(&athlete_token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    assert_eq!(got["date"], "2026-12-09");
+
+    // DELETE: il coach elimina, l'atleta non lo trova più
+    let (status, _) = app
+        .request(Method::DELETE, &url(id), Some(&coach_token), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, body) = app
+        .request(Method::GET, &url(id), Some(&athlete_token), None)
+        .await;
+    assert_not_found(status, &body);
+}
+
+/// Richieste mutanti di un coach senza accesso: POST con `athlete_id` 403, il resto 404.
+async fn assert_coach_without_access(app: &TestApp, athlete_id: i64, coach_token: &str, id: i64) {
+    let (status, resp) = create(
+        app,
+        coach_token,
+        json!({"athlete_id":athlete_id,"date":"2026-12-07","sport":"running","name":"X"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{resp}");
+    assert_eq!(resp["code"], "ATHLETE_ACCESS_DENIED", "{resp}");
+
+    for (method, body) in [
+        (Method::GET, None),
+        (
+            Method::PUT,
+            Some(json!({"sport":"running","name":"X","steps":[]})),
+        ),
+        (Method::PATCH, Some(json!({"date":"2026-12-09"}))),
+        (Method::DELETE, None),
+    ] {
+        let (status, resp) = app.request(method, &url(id), Some(coach_token), body).await;
+        assert_not_found(status, &resp);
+    }
+}
+
+#[sqlx::test]
+async fn coach_without_link_is_denied(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (athlete_id, athlete_token) = athlete(&app).await;
+    let (_, coach_token) = app
+        .register("coach@example.com", "allenatore", "coach")
+        .await;
+    let (_, planned) = create(
+        &app,
+        &athlete_token,
+        json!({"date":"2026-12-07","sport":"running","name":"Lungo"}),
+    )
+    .await;
+    let id = planned["id"].as_i64().unwrap();
+
+    assert_coach_without_access(&app, athlete_id, &coach_token, id).await;
+
+    // Il pianificato è intatto
+    let (status, got) = app
+        .request(Method::GET, &url(id), Some(&athlete_token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    assert_eq!(got["name"], "Lungo");
+    assert_eq!(got["date"], "2026-12-07");
+}
+
+#[sqlx::test]
+async fn revoked_coach_cannot_mutate(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (athlete_id, athlete_token) = athlete(&app).await;
+    let (_, coach_token, link_id) = linked_coach(&app, &athlete_token).await;
+    let (_, planned) = create(
+        &app,
+        &athlete_token,
+        json!({"date":"2026-12-07","sport":"running","name":"Lungo"}),
+    )
+    .await;
+    let id = planned["id"].as_i64().unwrap();
+
+    let (status, body) = app
+        .request(
+            Method::POST,
+            &format!("/api/coach-links/{link_id}/revoke"),
+            Some(&athlete_token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    assert_coach_without_access(&app, athlete_id, &coach_token, id).await;
+
+    let (status, got) = app
+        .request(Method::GET, &url(id), Some(&athlete_token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    assert_eq!(got["name"], "Lungo");
+    assert_eq!(got["date"], "2026-12-07");
+}
