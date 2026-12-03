@@ -33,8 +33,8 @@ use tower_http::cors::CorsLayer;
 
 use controllers::{
     activity_controller, auth_controller, coach_link_controller, fallback_controller,
-    health_controller, import_controller, stats_controller, user_controller,
-    workout_template_controller,
+    health_controller, import_controller, planned_workout_controller, stats_controller,
+    user_controller, workout_template_controller,
 };
 
 /// AppState — stato condiviso tra tutti gli handler.
@@ -83,6 +83,7 @@ pub struct AppState {
 ///   /api/activities → route protette (elenco e cancellazione attività)
 ///   /api/stats → route protette (statistiche per intervallo di date)
 ///   /api/workout-templates → route protette (libreria personale di modelli di allenamento)
+///   /api/planned-workouts → route protette (allenamenti pianificati sul calendario)
 pub fn build_router(state: AppState) -> Router {
     // ── Route PUBBLICHE — accessibili senza token ──────────────────────────
     let auth_routes = Router::new()
@@ -208,6 +209,29 @@ pub fn build_router(state: AppState) -> Router {
             middleware::auth_middleware,
         ));
 
+    // Allenamenti pianificati (protette da JWT; atleta o coach con link attivo):
+    //   POST   /api/planned-workouts      → pianifica un allenamento (201)
+    //   GET    /api/planned-workouts/:id  → dettaglio
+    //   PUT    /api/planned-workouts/:id  → sostituisce il contenuto
+    //   PATCH  /api/planned-workouts/:id  → sposta a un'altra data
+    //   DELETE /api/planned-workouts/:id  → elimina (204)
+    let planned_workout_routes = Router::new()
+        .route(
+            "/planned-workouts",
+            post(planned_workout_controller::create),
+        )
+        .route(
+            "/planned-workouts/:id",
+            get(planned_workout_controller::get)
+                .put(planned_workout_controller::replace)
+                .patch(planned_workout_controller::move_to)
+                .delete(planned_workout_controller::delete),
+        )
+        .route_layer(from_fn_with_state(
+            state.clone(),
+            middleware::auth_middleware,
+        ));
+
     // ── Tutte le route applicative vivono sotto /api ───────────────────────
     let api = Router::new()
         .route("/health", get(health_controller::health))
@@ -217,7 +241,8 @@ pub fn build_router(state: AppState) -> Router {
         .merge(import_routes)
         .merge(activity_routes)
         .merge(stats_routes)
-        .merge(workout_template_routes);
+        .merge(workout_template_routes)
+        .merge(planned_workout_routes);
 
     let cors_origin = state.cors_origin.clone();
 
