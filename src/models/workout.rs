@@ -204,7 +204,8 @@ pub fn computed_totals(steps: &[WorkoutElement]) -> (Option<i32>, Option<f64>) {
     let distance = total(steps, &|d| match d {
         StepDuration::Distance(m) => Some(*m),
         _ => None,
-    });
+    })
+    .filter(|m| m.is_finite());
     (duration, distance)
 }
 
@@ -383,6 +384,13 @@ mod tests {
         assert!(v.duration_is_manual);
         assert_eq!(v.planned_distance_m, None);
         assert!(!v.distance_is_manual);
+    }
+
+    #[test]
+    fn computed_distance_overflow_is_none() {
+        // 99 x 1e307 m supera f64::MAX: il totale diventerebbe infinito
+        let steps = [repeat(99, vec![dist(1e307)])];
+        assert_eq!(computed_totals(&steps), (None, None));
     }
 
     #[test]

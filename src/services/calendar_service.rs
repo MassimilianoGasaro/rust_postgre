@@ -22,7 +22,7 @@ const MAX_SPAN_DAYS: i64 = 61;
 ///
 /// La validazione (anni, `from <= to`, al massimo 62 giorni) precede il controllo
 /// d'accesso. Il caricamento è set-based: una query per i pianificati, una per le loro
-/// attività, una per le attività non collegate.
+/// attività, una per le attività non collegate, tutte in una transazione `REPEATABLE READ`.
 pub async fn get(
     pool: &PgPool,
     auth: &AuthUser,
@@ -48,12 +48,19 @@ pub async fn get(
     let athlete = access_service::resolve_target(pool, auth, athlete_id).await?;
     let timezone = user_repository::timezone_of(pool, athlete).await?;
 
-    let rows = planned_workout_repository::list_in_range(pool, athlete, from, to).await?;
+    // Le tre letture vedono lo stesso snapshot: una modifica concorrente non può
+    // produrre pianificati e attività incoerenti tra loro.
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+
+    let rows = planned_workout_repository::list_in_range(&mut *tx, athlete, from, to).await?;
     let activity_ids: Vec<i64> = rows.iter().filter_map(|r| r.activity_id).collect();
     let mut activities: HashMap<i64, _> = if activity_ids.is_empty() {
         HashMap::new()
     } else {
-        planned_workout_repository::activity_summaries(pool, &activity_ids, &timezone)
+        planned_workout_repository::activity_summaries(&mut *tx, &activity_ids, &timezone)
             .await?
             .into_iter()
             .map(|a| (a.id, a))
@@ -67,9 +74,11 @@ pub async fn get(
             PlannedWorkoutDto::from_row(row, activity)
         })
         .collect();
-    let unplanned_activities =
-        planned_workout_repository::list_unplanned_activities(pool, athlete, from, to, &timezone)
-            .await?;
+    let unplanned_activities = planned_workout_repository::list_unplanned_activities(
+        &mut *tx, athlete, from, to, &timezone,
+    )
+    .await?;
+    tx.commit().await?;
 
     Ok(CalendarDto {
         athlete_id: athlete,
