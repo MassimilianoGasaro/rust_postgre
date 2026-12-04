@@ -329,6 +329,34 @@ async fn delete_me_without_upload_dir_is_204(pool: PgPool) {
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
+/// Senza consenso cardiaco nessun file è stato salvato: l'eliminazione dell'account riesce.
+#[sqlx::test]
+async fn delete_me_without_stored_files_succeeds(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (id, token) = app
+        .register_without_hr_consent("a@example.com", "atleta", "athlete")
+        .await;
+    let (status, body) = app
+        .upload(
+            &token,
+            &[("run.gpx", include_bytes!("fixtures/run.gpx").to_vec())],
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    app.wait_import(&token, body["id"].as_i64().unwrap()).await;
+    assert!(!app.upload_dir.path().join(id.to_string()).exists());
+
+    let (status, body) = app
+        .request(
+            Method::DELETE,
+            "/api/users/me",
+            Some(&token),
+            Some(json!({"current_password": common::TEST_PASSWORD})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}
+
 /// L'eliminazione dell'account richiede la password attuale.
 #[sqlx::test]
 async fn delete_me_requires_current_password(pool: PgPool) {

@@ -43,7 +43,7 @@ async fn seed(pool: &PgPool, user_id: i64, a: &ParsedActivity, n: u32) {
         user_id,
         a,
         FileFormat::Gpx,
-        &format!("{user_id}/{n}.gpx"),
+        Some(&format!("{user_id}/{n}.gpx")),
         &format!("sha-{n}"),
     )
     .await

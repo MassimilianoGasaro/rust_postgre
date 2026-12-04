@@ -152,7 +152,7 @@ Tutte le route sono sotto il prefisso `/api`. Le route protette richiedono l'hea
 | POST | `/api/coach-links/:id/cancel` | atleta | L'atleta annulla una richiesta ancora in attesa |
 | POST | `/api/coach-links/:id/revoke` | atleta | L'atleta revoca un collegamento attivo |
 | GET | `/api/athletes` | coach | Atleti collegati al coach con link attivo |
-| POST | `/api/imports` | atleta | Upload multipart (campo `files` ripetibile; FIT, TCX, GPX o ZIP); elaborato in background, risponde 202; `409 IMPORT_IN_PROGRESS` se l'utente ha già un import in corso |
+| POST | `/api/imports` | atleta | Upload multipart (campo `files` ripetibile; FIT, TCX, GPX o ZIP); elaborato in background, risponde 202; `409 IMPORT_IN_PROGRESS` se l'utente ha già un import in corso; senza consenso cardiaco la FC non viene salvata e il file originale non viene conservato |
 | GET | `/api/imports` | atleta, coach | Ultimi 20 import dell'utente |
 | GET | `/api/imports/:id` | atleta, coach | Dettaglio di un import con l'esito di ogni file (`imported`, `duplicate`, errore) |
 | GET | `/api/activities` | atleta, coach | Elenco paginato con filtri (`from`, `to`, `sport`, `page`, `per_page`, `athlete_id`) |

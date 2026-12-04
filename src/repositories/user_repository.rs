@@ -152,6 +152,22 @@ pub async fn language_of(pool: &PgPool, user_id: i64) -> Result<String, AppError
     Ok(language.unwrap_or_else(|| "it".to_string()))
 }
 
+/// `true` se l'utente ha dato il consenso al trattamento dei dati cardiaci.
+///
+/// Prende la connessione della transazione del chiamante, così la lettura avviene
+/// dopo il lock utente (vedi `activity_repository::lock_user_for_import`).
+pub async fn hr_consent_of(conn: &mut PgConnection, user_id: i64) -> Result<bool, AppError> {
+    let consent = sqlx::query_scalar!(
+        r#"SELECT hr_consent_at IS NOT NULL AS "consent!" FROM users WHERE id = $1"#,
+        user_id
+    )
+    .fetch_optional(conn)
+    .await?;
+
+    // Utente inesistente (eliminato nel frattempo): nessun consenso
+    Ok(consent.unwrap_or(false))
+}
+
 /// Crea un nuovo utente nel DB (dentro la transazione del chiamante).
 /// Riceve già la password hashata — l'hash viene fatto nel service, NON qui.
 /// Registra anche i consensi: servizio sempre (con la versione corrente dell'informativa),
