@@ -158,11 +158,25 @@ Tutte le route sono sotto il prefisso `/api`. Le route protette richiedono l'hea
 | GET | `/api/activities` | atleta, coach | Elenco paginato con filtri (`from`, `to`, `sport`, `page`, `per_page`, `athlete_id`) |
 | DELETE | `/api/activities/:id` | atleta, coach | Elimina un'attività propria (204) |
 | GET | `/api/stats/summary` | atleta, coach | Totali, dettaglio per sport e serie per periodo in un intervallo (`from` e `to` obbligatori; `sport`, `granularity`, `athlete_id` opzionali) |
+| GET | `/api/workout-templates` | atleta, coach | Elenco dei propri modelli di allenamento (senza `steps` e `description`) |
+| POST | `/api/workout-templates` | atleta, coach | Crea un modello (`sport`, `name`, `steps`, ...) e risponde 201 |
+| GET | `/api/workout-templates/:id` | atleta, coach | Dettaglio di un proprio modello; di altri o inesistente → `404 WORKOUT_TEMPLATE_NOT_FOUND` |
+| PUT | `/api/workout-templates/:id` | atleta, coach | Sostituisce il contenuto del modello |
+| DELETE | `/api/workout-templates/:id` | atleta, coach | Elimina il modello (204); gli allenamenti già pianificati restano |
+| POST | `/api/planned-workouts` | atleta, coach | Pianifica un allenamento in una data (`date`), da un modello (`template_id`) o da zero (`sport`, `name`, ...); il coach indica `athlete_id`; risponde 201 e lo collega da solo a un'attività dello stesso sport e giorno |
+| GET | `/api/planned-workouts/:id` | atleta, coach | Dettaglio con l'eventuale attività collegata (`activity`); inesistente o non accessibile → `404 PLANNED_WORKOUT_NOT_FOUND` |
+| PUT | `/api/planned-workouts/:id` | atleta, coach | Sostituisce il contenuto (non data né collegamento) |
+| PATCH | `/api/planned-workouts/:id` | atleta, coach | Body `{"date": "..."}`: sposta l'allenamento; se la data cambia il collegamento si scioglie e si cerca un'altra attività da abbinare |
+| DELETE | `/api/planned-workouts/:id` | atleta, coach | Elimina l'allenamento pianificato (204) |
+| PUT | `/api/planned-workouts/:id/activity` | atleta, coach | Body `{"activity_id": ...}`: collega manualmente un'attività dello stesso giorno (anche di sport diverso), togliendola a un altro pianificato; `404 ACTIVITY_NOT_FOUND` se non è dell'atleta; `409 ACTIVITY_LINK_TAKEN` se perde due volte una gara concorrente con un altro collegamento |
+| DELETE | `/api/planned-workouts/:id/activity` | atleta, coach | Scollega l'attività (204) |
+| GET | `/api/calendar` | atleta, coach | Pianificati con attività collegata e attività non pianificate di un periodo (`from` e `to` obbligatori, al massimo 62 giorni; `athlete_id` opzionale), con i giorni nel fuso dell'atleta |
 
 Note:
 
 - Un coach può leggere attività e statistiche di un atleta passando `athlete_id`, solo se esiste
-  un link attivo; negli altri casi risponde `403 ATHLETE_ACCESS_DENIED`.
+  un link attivo; negli altri casi risponde `403 ATHLETE_ACCESS_DENIED`. Lo stesso vale per
+  calendario e allenamenti pianificati, che il coach con link attivo può anche creare e modificare.
 - Un file è considerato duplicato se lo stesso utente ha già un'attività con lo stesso sport
   normalizzato e inizio entro 60 secondi; lo sport `other` (sport non riconosciuto nel file) è
   compatibile con qualsiasi sport.

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH candidate AS (\n            SELECT a.id\n            FROM planned_workouts p\n            JOIN activities a\n              ON a.user_id = p.athlete_id\n             AND a.sport = p.sport\n             AND (a.start_time AT TIME ZONE $2)::date = p.date\n            WHERE p.id = $1\n              AND p.activity_id IS NULL\n              AND NOT EXISTS (SELECT 1 FROM planned_workouts l WHERE l.activity_id = a.id)\n            ORDER BY a.start_time, a.id\n            LIMIT 1\n        )\n        UPDATE planned_workouts\n        SET activity_id = candidate.id\n        FROM candidate\n        WHERE planned_workouts.id = $1\n          AND planned_workouts.activity_id IS NULL\n        RETURNING candidate.id AS \"activity_id!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "activity_id!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b723f14b616e6253230bd151e814689b00b8e2c8b9ccc9005eaa248263fcc26a"
+}

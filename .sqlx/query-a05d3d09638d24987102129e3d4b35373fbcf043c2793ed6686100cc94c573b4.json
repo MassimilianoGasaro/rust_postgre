@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id, sport, name, start_time,\n               (start_time AT TIME ZONE $2)::date AS \"local_date!\",\n               elapsed_s, moving_s, distance_m\n        FROM activities\n        WHERE id = ANY($1)\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "sport",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "start_time",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "local_date!",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 5,
+        "name": "elapsed_s",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "moving_s",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "distance_m",
+        "type_info": "Float8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      null,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "a05d3d09638d24987102129e3d4b35373fbcf043c2793ed6686100cc94c573b4"
+}

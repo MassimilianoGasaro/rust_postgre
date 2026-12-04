@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id, sport, name, planned_duration_s, duration_is_manual,\n               planned_distance_m, distance_is_manual, created_at, updated_at\n        FROM workout_templates\n        WHERE owner_id = $1\n        ORDER BY name, id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "sport",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "planned_duration_s",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "duration_is_manual",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "planned_distance_m",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 6,
+        "name": "distance_is_manual",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ed087a4ede274250d7a475a548b6c3ec4a3f64bd6fa9721bd3c6cfb5a1f82104"
+}
