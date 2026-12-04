@@ -143,7 +143,7 @@ Tutte le route sono sotto il prefisso `/api`. Le route protette richiedono l'hea
 | POST | `/api/auth/forgot-password` | pubblica | Body `{"email": "..."}`: invia il link di reset della password (valido 1 ora, monouso). Risponde sempre 204, anche per email non registrate; al massimo un'email ogni 2 minuti per utente |
 | POST | `/api/auth/reset-password` | pubblica | Body `{"token": "...", "password": "..."}`: imposta la nuova password (204) e chiude le sessioni aperte; link non valido, scaduto o già usato → `400 INVALID_RESET_TOKEN` |
 | GET | `/api/users/me` | atleta, coach | Account e profilo dell'utente autenticato, con `hr_consent` (consenso ai dati cardiaci) e `privacy_policy_version` (informativa accettata, `null` per gli account precedenti ai consensi) |
-| PATCH | `/api/users/me` | atleta, coach | Aggiornamento parziale di account e profilo (campo assente = invariato); per cambiare `email` o `password` serve `current_password` |
+| PATCH | `/api/users/me` | atleta, coach | Aggiornamento parziale di account e profilo (campo assente = invariato); per cambiare `email` o `password` serve `current_password`; impostare `max_hr` o `resting_hr` richiede il consenso ai dati cardiaci (`400 HR_CONSENT_REQUIRED`), azzerarli è sempre permesso |
 | DELETE | `/api/users/me` | atleta, coach | Elimina il proprio account (204); body `{"current_password": "..."}` |
 | POST | `/api/coach-links` | atleta | L'atleta richiede il collegamento a un coach |
 | GET | `/api/coach-links?status=` | atleta, coach | Elenco dei propri link (atleta) o di quelli ricevuti (coach), filtrabile per stato |
@@ -182,6 +182,7 @@ Note:
   compatibile con qualsiasi sport.
 - `current_password` mancante → `400 VALIDATION_FAILED`; errata → `401 INVALID_CREDENTIALS`.
 - `service_consent` mancante o `false` → `400 VALIDATION_FAILED`; `privacy_policy_version` diversa da quella corrente → `400 PRIVACY_POLICY_OUTDATED`.
+- `max_hr` o `resting_hr` con un valore, senza consenso ai dati cardiaci → `400 HR_CONSENT_REQUIRED`; il valore `null` (azzeramento) è sempre accettato.
 - Il token di un account eliminato o disattivato → `401 UNAUTHORIZED`.
 - `from`/`to` devono avere un anno tra 1900 e 2200 (altrimenti `400 VALIDATION_FAILED`).
 - Route inesistente → `404 NOT_FOUND`; metodo non previsto → `405 METHOD_NOT_ALLOWED`.

@@ -125,6 +125,16 @@ pub async fn update_me(
     check_positive("weight_kg", &req.weight_kg)?;
     check_positive("max_hr", &req.max_hr)?;
     check_positive("resting_hr", &req.resting_hr)?;
+    // I dati cardiaci si possono impostare solo con il consenso; azzerarli e' sempre permesso.
+    if user.hr_consent_at.is_none()
+        && (matches!(req.max_hr, Some(Some(_))) || matches!(req.resting_hr, Some(Some(_))))
+    {
+        return Err(AppError::coded(
+            StatusCode::BAD_REQUEST,
+            "HR_CONSENT_REQUIRED",
+            "Per impostare i dati di frequenza cardiaca serve il consenso al trattamento",
+        ));
+    }
     check_positive("ftp_watts", &req.ftp_watts)?;
     check_positive("threshold_pace_s_per_km", &req.threshold_pace_s_per_km)?;
 

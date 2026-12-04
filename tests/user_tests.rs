@@ -393,3 +393,61 @@ async fn delete_me_io_error_is_generic_500(pool: PgPool) {
     assert_eq!(body["code"], "INTERNAL");
     assert_eq!(body["error"], "Errore interno del server");
 }
+
+#[sqlx::test]
+async fn patch_me_hr_without_consent_is_rejected(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (_, token) = app
+        .register_without_hr_consent("a@example.com", "atleta", "athlete")
+        .await;
+
+    for payload in [json!({"max_hr": 190}), json!({"resting_hr": 50})] {
+        let (status, body) = app
+            .request(Method::PATCH, "/api/users/me", Some(&token), Some(payload))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["code"], "HR_CONSENT_REQUIRED");
+    }
+
+    // Il profilo resta invariato.
+    let (_, body) = app
+        .request(Method::GET, "/api/users/me", Some(&token), None)
+        .await;
+    assert!(body["profile"]["max_hr"].is_null());
+    assert!(body["profile"]["resting_hr"].is_null());
+}
+
+#[sqlx::test]
+async fn patch_me_clearing_hr_without_consent_is_allowed(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (_, token) = app
+        .register_without_hr_consent("a@example.com", "atleta", "athlete")
+        .await;
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            "/api/users/me",
+            Some(&token),
+            Some(json!({"max_hr": null, "resting_hr": null})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[sqlx::test]
+async fn patch_me_other_fields_without_hr_consent_work(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (_, token) = app
+        .register_without_hr_consent("a@example.com", "atleta", "athlete")
+        .await;
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            "/api/users/me",
+            Some(&token),
+            Some(json!({"weight_kg": 70})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["profile"]["weight_kg"], 70.0);
+}
