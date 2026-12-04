@@ -12,6 +12,7 @@ use sqlx::{PgConnection, PgPool};
 
 use crate::errors::AppError;
 use crate::models::user::{ProfileUpdate, Role, User, UserProfile};
+use crate::privacy::PRIVACY_POLICY_VERSION;
 
 /// Traduce la violazione dei vincoli UNIQUE di `users` nei relativi errori applicativi.
 /// Fare affidamento sul vincolo (e non su un controllo preventivo) evita race condition
@@ -47,7 +48,8 @@ pub async fn find_by_email(pool: &PgPool, email: &str) -> Result<Option<User>, A
     let user = sqlx::query_as!(
         User,
         r#"
-        SELECT id, email, username, password_hash, role, is_active, created_at, updated_at
+        SELECT id, email, username, password_hash, role, is_active, created_at, updated_at,
+               service_consent_at, privacy_policy_version, hr_consent_at
         FROM users
         WHERE email = $1
         "#,
@@ -68,7 +70,8 @@ pub async fn find_by_email_or_username(
     let user = sqlx::query_as!(
         User,
         r#"
-        SELECT id, email, username, password_hash, role, is_active, created_at, updated_at
+        SELECT id, email, username, password_hash, role, is_active, created_at, updated_at,
+               service_consent_at, privacy_policy_version, hr_consent_at
         FROM users
         WHERE email = $1 OR username = $1
         LIMIT 1
@@ -86,7 +89,8 @@ pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<User>, AppError
     let user = sqlx::query_as!(
         User,
         r#"
-        SELECT id, email, username, password_hash, role, is_active, created_at, updated_at
+        SELECT id, email, username, password_hash, role, is_active, created_at, updated_at,
+               service_consent_at, privacy_policy_version, hr_consent_at
         FROM users
         WHERE id = $1
         "#,
@@ -150,6 +154,8 @@ pub async fn language_of(pool: &PgPool, user_id: i64) -> Result<String, AppError
 
 /// Crea un nuovo utente nel DB (dentro la transazione del chiamante).
 /// Riceve già la password hashata — l'hash viene fatto nel service, NON qui.
+/// Registra anche i consensi: servizio sempre (con la versione corrente dell'informativa),
+/// dati cardiaci solo se `hr_consent`.
 /// Email/username duplicati → `409 EMAIL_TAKEN` / `409 USERNAME_TAKEN`.
 pub async fn create(
     conn: &mut PgConnection,
@@ -157,19 +163,25 @@ pub async fn create(
     username: &str,
     password_hash: &str,
     role: Role,
+    hr_consent: bool,
 ) -> Result<User, AppError> {
     // `query_as!` con INSERT ... RETURNING ci restituisce direttamente l'utente creato
     let user = sqlx::query_as!(
         User,
         r#"
-        INSERT INTO users (email, username, password_hash, role, is_active, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, true, NOW(), NOW())
-        RETURNING id, email, username, password_hash, role, is_active, created_at, updated_at
+        INSERT INTO users (email, username, password_hash, role, is_active, created_at, updated_at,
+                           service_consent_at, privacy_policy_version, hr_consent_at)
+        VALUES ($1, $2, $3, $4, true, NOW(), NOW(),
+                NOW(), $5, CASE WHEN $6 THEN NOW() END)
+        RETURNING id, email, username, password_hash, role, is_active, created_at, updated_at,
+                  service_consent_at, privacy_policy_version, hr_consent_at
         "#,
         email,
         username,
         password_hash,
-        role.as_str()
+        role.as_str(),
+        PRIVACY_POLICY_VERSION,
+        hr_consent
     )
     .fetch_one(conn)
     .await

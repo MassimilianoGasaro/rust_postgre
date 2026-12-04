@@ -27,6 +27,13 @@ pub struct User {
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+
+    /// Consenso al trattamento per erogare il servizio (NULL = mai registrato).
+    pub service_consent_at: Option<DateTime<Utc>>,
+    /// Versione dell'informativa privacy accettata.
+    pub privacy_policy_version: Option<String>,
+    /// Consenso esplicito al trattamento dei dati cardiaci (NULL = nessun consenso).
+    pub hr_consent_at: Option<DateTime<Utc>>,
 }
 
 /// Ruolo dell'utente: un solo ruolo per account.

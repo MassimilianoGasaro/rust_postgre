@@ -48,6 +48,10 @@ pub struct MeResponse {
     pub username: String,
     pub role: Role,
     pub created_at: DateTime<Utc>,
+    /// `true` se l'utente ha dato il consenso al trattamento dei dati cardiaci.
+    pub hr_consent: bool,
+    /// Versione dell'informativa accettata (assente per chi è precedente al consenso).
+    pub privacy_policy_version: Option<String>,
     pub profile: ProfileDto,
 }
 

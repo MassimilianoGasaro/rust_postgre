@@ -13,6 +13,7 @@ pub mod extractors;
 pub mod middleware;
 pub mod models;
 pub mod parsing;
+pub mod privacy;
 pub mod repositories;
 pub mod services;
 pub mod storage;

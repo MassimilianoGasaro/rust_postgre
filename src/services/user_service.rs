@@ -47,6 +47,8 @@ async fn build_me(pool: &PgPool, user_id: i64) -> Result<MeResponse, AppError> {
         username: user.username,
         role,
         created_at: user.created_at,
+        hr_consent: user.hr_consent_at.is_some(),
+        privacy_policy_version: user.privacy_policy_version,
         profile: ProfileDto::from(profile),
     })
 }

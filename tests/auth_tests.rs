@@ -1,6 +1,7 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
+use rust_postgre::privacy::PRIVACY_POLICY_VERSION;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -15,7 +16,10 @@ fn valid_body() -> Value {
         "email": "atleta@example.com",
         "username": "atleta",
         "password": "password123",
-        "role": "athlete"
+        "role": "athlete",
+        "service_consent": true,
+        "hr_consent": true,
+        "privacy_policy_version": PRIVACY_POLICY_VERSION
     })
 }
 
@@ -248,4 +252,80 @@ async fn inactive_user_token_is_401(pool: PgPool) {
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}: {body}");
         assert_eq!(body["code"], "UNAUTHORIZED", "{uri}");
     }
+}
+
+#[sqlx::test]
+async fn register_without_service_consent_is_rejected(pool: PgPool) {
+    let app = common::test_app(pool);
+    let mut body = valid_body();
+    body["service_consent"] = json!(false);
+    let (status, body) = post_register(&app, body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "VALIDATION_FAILED");
+}
+
+#[sqlx::test]
+async fn register_missing_service_consent_is_rejected(pool: PgPool) {
+    let app = common::test_app(pool);
+    let mut body = valid_body();
+    body.as_object_mut().unwrap().remove("service_consent");
+    let (status, body) = post_register(&app, body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "VALIDATION_FAILED");
+}
+
+#[sqlx::test]
+async fn register_with_outdated_policy_version_is_rejected(pool: PgPool) {
+    let app = common::test_app(pool.clone());
+    let mut body = valid_body();
+    body["privacy_policy_version"] = json!("2000-01-01");
+    let (status, body) = post_register(&app, body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "PRIVACY_POLICY_OUTDATED");
+
+    // Nessun utente creato
+    let users = sqlx::query_scalar!("SELECT COUNT(*) FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(users, Some(0));
+}
+
+#[sqlx::test]
+async fn register_stores_consents(pool: PgPool) {
+    let app = common::test_app(pool.clone());
+    let (status, body) = post_register(&app, valid_body()).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let token = body["token"].as_str().unwrap();
+
+    let (status, me) = app
+        .request(Method::GET, "/api/users/me", Some(token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["hr_consent"], true);
+    assert_eq!(me["privacy_policy_version"], "2026-12-04");
+
+    let row = sqlx::query!(
+        "SELECT service_consent_at IS NOT NULL AS \"service_consent!\" FROM users WHERE email = $1",
+        "atleta@example.com"
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(row.service_consent);
+}
+
+#[sqlx::test]
+async fn register_without_hr_consent_field_defaults_to_false(pool: PgPool) {
+    let app = common::test_app(pool);
+    let mut body = valid_body();
+    body.as_object_mut().unwrap().remove("hr_consent");
+    let (status, body) = post_register(&app, body).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let token = body["token"].as_str().unwrap();
+
+    let (_, me) = app
+        .request(Method::GET, "/api/users/me", Some(token), None)
+        .await;
+    assert_eq!(me["hr_consent"], false);
 }

@@ -138,11 +138,11 @@ Tutte le route sono sotto il prefisso `/api`. Le route protette richiedono l'hea
 | Metodo | Percorso | Ruolo | Descrizione |
 |---|---|---|---|
 | GET | `/api/health` | pubblica | Verifica che il servizio sia attivo; restituisce anche la versione dell'API (`{"status":"ok","version":"X.Y.Z"}`) |
-| POST | `/api/auth/register` | pubblica | Registra un account (`athlete` o `coach`) e restituisce il JWT |
+| POST | `/api/auth/register` | pubblica | Registra un account (`athlete` o `coach`) e restituisce il JWT; il body include i consensi privacy: `service_consent` (obbligatorio, deve essere `true`), `hr_consent` (facoltativo, consenso ai dati cardiaci, default `false`) e `privacy_policy_version` (versione corrente dell'informativa) |
 | POST | `/api/auth/login` | pubblica | Autentica con email e password e restituisce il JWT |
 | POST | `/api/auth/forgot-password` | pubblica | Body `{"email": "..."}`: invia il link di reset della password (valido 1 ora, monouso). Risponde sempre 204, anche per email non registrate; al massimo un'email ogni 2 minuti per utente |
 | POST | `/api/auth/reset-password` | pubblica | Body `{"token": "...", "password": "..."}`: imposta la nuova password (204) e chiude le sessioni aperte; link non valido, scaduto o già usato → `400 INVALID_RESET_TOKEN` |
-| GET | `/api/users/me` | atleta, coach | Account e profilo dell'utente autenticato |
+| GET | `/api/users/me` | atleta, coach | Account e profilo dell'utente autenticato, con `hr_consent` (consenso ai dati cardiaci) e `privacy_policy_version` (informativa accettata, `null` per gli account precedenti ai consensi) |
 | PATCH | `/api/users/me` | atleta, coach | Aggiornamento parziale di account e profilo (campo assente = invariato); per cambiare `email` o `password` serve `current_password` |
 | DELETE | `/api/users/me` | atleta, coach | Elimina il proprio account (204); body `{"current_password": "..."}` |
 | POST | `/api/coach-links` | atleta | L'atleta richiede il collegamento a un coach |
@@ -181,6 +181,7 @@ Note:
   normalizzato e inizio entro 60 secondi; lo sport `other` (sport non riconosciuto nel file) è
   compatibile con qualsiasi sport.
 - `current_password` mancante → `400 VALIDATION_FAILED`; errata → `401 INVALID_CREDENTIALS`.
+- `service_consent` mancante o `false` → `400 VALIDATION_FAILED`; `privacy_policy_version` diversa da quella corrente → `400 PRIVACY_POLICY_OUTDATED`.
 - Il token di un account eliminato o disattivato → `401 UNAUTHORIZED`.
 - `from`/`to` devono avere un anno tra 1900 e 2200 (altrimenti `400 VALIDATION_FAILED`).
 - Route inesistente → `404 NOT_FOUND`; metodo non previsto → `405 METHOD_NOT_ALLOWED`.
@@ -195,7 +196,7 @@ Note:
 ```
 curl -k -X POST https://127.0.0.1:3000/api/auth/register \
   -H "content-type: application/json" \
-  -d '{"email":"atleta@example.com","username":"atleta","password":"<password>","role":"athlete"}'
+  -d '{"email":"atleta@example.com","username":"atleta","password":"<password>","role":"athlete","service_consent":true,"hr_consent":true,"privacy_policy_version":"2026-12-04"}'
 
 curl -k -X POST https://127.0.0.1:3000/api/imports \
   -H "Authorization: Bearer <token>" \
