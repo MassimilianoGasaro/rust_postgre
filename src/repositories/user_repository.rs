@@ -214,6 +214,7 @@ pub async fn revoke_hr_consent(
          SET avg_hr = NULL, max_hr = NULL, file_path = NULL
          FROM activities old
          WHERE old.id = a.id AND a.user_id = $1
+           AND (a.avg_hr IS NOT NULL OR a.max_hr IS NOT NULL OR a.file_path IS NOT NULL)
          RETURNING old.file_path",
         user_id
     )

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE activities a\n         SET avg_hr = NULL, max_hr = NULL, file_path = NULL\n         FROM activities old\n         WHERE old.id = a.id AND a.user_id = $1\n           AND (a.avg_hr IS NOT NULL OR a.max_hr IS NOT NULL OR a.file_path IS NOT NULL)\n         RETURNING old.file_path",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "file_path",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b812416b6b99b8d1fa76d30492eca4a6529a781a9d184b54d18ece8d0b296cb5"
+}

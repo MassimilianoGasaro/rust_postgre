@@ -649,6 +649,112 @@ async fn coach_sees_no_hr_after_athlete_revokes(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn patch_me_hr_after_revoke_is_rejected(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (user_id, token) = app.register("a@example.com", "atleta", "athlete").await;
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            "/api/users/me",
+            Some(&token),
+            Some(json!({ "max_hr": 190 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = put_hr_consent(&app, &token, false).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    for payload in [json!({"max_hr": 185}), json!({"resting_hr": 55})] {
+        let (status, body) = app
+            .request(Method::PATCH, "/api/users/me", Some(&token), Some(payload))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["code"], "HR_CONSENT_REQUIRED");
+    }
+
+    // Il profilo resta senza dati cardiaci (nel DB, non solo nella risposta).
+    let (max_hr, resting_hr): (Option<i32>, Option<i32>) =
+        sqlx::query_as("SELECT max_hr, resting_hr FROM user_profiles WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+    assert_eq!((max_hr, resting_hr), (None, None));
+}
+
+#[sqlx::test]
+async fn grant_hr_consent_twice_keeps_first_timestamp(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (user_id, token) = app
+        .register_without_hr_consent("a@example.com", "atleta", "athlete")
+        .await;
+    let read_consent = || async {
+        sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+            "SELECT hr_consent_at FROM users WHERE id = $1",
+        )
+        .bind(user_id)
+        .fetch_one(&app.pool)
+        .await
+        .unwrap()
+    };
+
+    let (status, body) = put_hr_consent(&app, &token, true).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let first = read_consent().await.expect("consenso registrato");
+
+    let (status, body) = put_hr_consent(&app, &token, true).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(read_consent().await, Some(first));
+}
+
+#[sqlx::test]
+async fn legacy_user_me_has_no_consent(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (_, token) = app.register("a@example.com", "atleta", "athlete").await;
+    // Utente precedente all'introduzione dei consensi
+    sqlx::query(
+        "UPDATE users SET service_consent_at = NULL, privacy_policy_version = NULL, hr_consent_at = NULL",
+    )
+    .execute(&app.pool)
+    .await
+    .unwrap();
+
+    let (status, body) = app
+        .request(Method::GET, "/api/users/me", Some(&token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["hr_consent"], false);
+    assert!(body["privacy_policy_version"].is_null(), "{body}");
+}
+
+#[sqlx::test]
+async fn revoke_leaves_other_users_untouched(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (_, token_a) = app.register("a@example.com", "atleta", "athlete").await;
+    let (_, token_b) = app.register("b@example.com", "atleta2", "athlete").await;
+    import_ride(&app, &token_a).await;
+    let activity_b = import_ride(&app, &token_b).await;
+
+    let (status, body) = put_hr_consent(&app, &token_a, false).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Il secondo utente conserva FC, riferimento al file e file su disco.
+    let (_, list) = app
+        .request(Method::GET, "/api/activities", Some(&token_b), None)
+        .await;
+    assert_eq!(list["items"][0]["avg_hr"], 132, "{list}");
+    let file_path: Option<String> =
+        sqlx::query_scalar("SELECT file_path FROM activities WHERE id = $1")
+            .bind(activity_b)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+    let file_path = file_path.expect("file_path del secondo utente intatto");
+    assert!(app.upload_dir.path().join(file_path).exists());
+}
+
+#[sqlx::test]
 async fn hr_consent_requires_auth(pool: PgPool) {
     let app = common::test_app(pool);
     let (status, body) = app
