@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET hr_consent_at = COALESCE(hr_consent_at, NOW()) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f1a291f3ff27a8cab487f6f5c4662a0e46294b3fde702736da9de885911d9cb"
+}

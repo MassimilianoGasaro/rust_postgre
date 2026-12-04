@@ -13,6 +13,7 @@ pub mod extractors;
 pub mod middleware;
 pub mod models;
 pub mod parsing;
+pub mod privacy;
 pub mod repositories;
 pub mod services;
 pub mod storage;
@@ -108,6 +109,9 @@ pub fn build_router(state: AppState) -> Router {
                 .patch(user_controller::update_me)
                 .delete(user_controller::delete_me),
         )
+        // PUT    /api/users/me/hr-consent → dà o revoca il consenso ai dati cardiaci
+        //        (la revoca elimina FC del profilo, FC delle attività e file originali)
+        .route("/me/hr-consent", put(user_controller::set_hr_consent))
         //
         // Applica il middleware JWT a TUTTE le route di questo gruppo.
         // Il middleware viene eseguito PRIMA dell'handler.

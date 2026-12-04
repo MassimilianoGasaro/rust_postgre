@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE user_profiles SET max_hr = NULL, resting_hr = NULL WHERE user_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d14545ba3a410e3d0d7567cb3b595eb8f7fef9366f91475b99ac82b56231528f"
+}

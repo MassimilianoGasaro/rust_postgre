@@ -17,6 +17,7 @@ use sqlx::PgPool;
 use crate::dto::auth::{AuthResponse, Claims, LoginRequest, RegisterRequest, UserInfo};
 use crate::errors::AppError;
 use crate::models::user::{Role, User};
+use crate::privacy::PRIVACY_POLICY_VERSION;
 use crate::repositories::user_repository;
 
 /// Lunghezza minima della password.
@@ -111,7 +112,8 @@ fn auth_response(
 /// Registra un nuovo utente.
 ///
 /// Flusso:
-/// 1. Valida email, username e password
+/// 1. Valida email, username e password, il consenso al servizio e la versione
+///    dell'informativa accettata
 /// 2. Hasha la password con bcrypt
 /// 3. In UNA transazione crea l'utente e il suo profilo (con i default);
 ///    email/username duplicati sono intercettati dal vincolo UNIQUE
@@ -126,15 +128,36 @@ pub async fn register(
     validate_email(&req.email)?;
     validate_username(&req.username)?;
     validate_password(&req.password)?;
+    if !req.service_consent {
+        return Err(validation_error(
+            "service_consent obbligatorio: serve il consenso al trattamento dei dati per il servizio",
+        ));
+    }
+    if req.privacy_policy_version != PRIVACY_POLICY_VERSION {
+        return Err(AppError::coded(
+            StatusCode::BAD_REQUEST,
+            "PRIVACY_POLICY_OUTDATED",
+            format!(
+                "Informativa privacy non aggiornata: la versione corrente è {}",
+                PRIVACY_POLICY_VERSION
+            ),
+        ));
+    }
 
     // 2. Hash della password
     let password_hash = hash_password(req.password).await?;
 
     // 3. Utente + profilo nella stessa transazione: o entrambi o nessuno
     let mut tx = pool.begin().await?;
-    let user =
-        user_repository::create(&mut tx, &req.email, &req.username, &password_hash, req.role)
-            .await?;
+    let user = user_repository::create(
+        &mut tx,
+        &req.email,
+        &req.username,
+        &password_hash,
+        req.role,
+        req.hr_consent,
+    )
+    .await?;
     user_repository::create_profile(&mut tx, user.id).await?;
     tx.commit().await?;
 

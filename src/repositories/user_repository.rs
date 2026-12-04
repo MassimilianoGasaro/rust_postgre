@@ -12,6 +12,7 @@ use sqlx::{PgConnection, PgPool};
 
 use crate::errors::AppError;
 use crate::models::user::{ProfileUpdate, Role, User, UserProfile};
+use crate::privacy::PRIVACY_POLICY_VERSION;
 
 /// Traduce la violazione dei vincoli UNIQUE di `users` nei relativi errori applicativi.
 /// Fare affidamento sul vincolo (e non su un controllo preventivo) evita race condition
@@ -47,7 +48,8 @@ pub async fn find_by_email(pool: &PgPool, email: &str) -> Result<Option<User>, A
     let user = sqlx::query_as!(
         User,
         r#"
-        SELECT id, email, username, password_hash, role, is_active, created_at, updated_at
+        SELECT id, email, username, password_hash, role, is_active, created_at, updated_at,
+               service_consent_at, privacy_policy_version, hr_consent_at
         FROM users
         WHERE email = $1
         "#,
@@ -68,7 +70,8 @@ pub async fn find_by_email_or_username(
     let user = sqlx::query_as!(
         User,
         r#"
-        SELECT id, email, username, password_hash, role, is_active, created_at, updated_at
+        SELECT id, email, username, password_hash, role, is_active, created_at, updated_at,
+               service_consent_at, privacy_policy_version, hr_consent_at
         FROM users
         WHERE email = $1 OR username = $1
         LIMIT 1
@@ -86,7 +89,8 @@ pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<User>, AppError
     let user = sqlx::query_as!(
         User,
         r#"
-        SELECT id, email, username, password_hash, role, is_active, created_at, updated_at
+        SELECT id, email, username, password_hash, role, is_active, created_at, updated_at,
+               service_consent_at, privacy_policy_version, hr_consent_at
         FROM users
         WHERE id = $1
         "#,
@@ -148,8 +152,82 @@ pub async fn language_of(pool: &PgPool, user_id: i64) -> Result<String, AppError
     Ok(language.unwrap_or_else(|| "it".to_string()))
 }
 
+/// `true` se l'utente ha dato il consenso al trattamento dei dati cardiaci.
+///
+/// Prende la connessione della transazione del chiamante, così la lettura avviene
+/// dopo il lock per utente (vedi `activity_repository::lock_user_for_import`): sia
+/// l'import sia la revoca del consenso prendono lo stesso advisory lock, quindi
+/// non possono procedere insieme per lo stesso utente.
+pub async fn hr_consent_of(conn: &mut PgConnection, user_id: i64) -> Result<bool, AppError> {
+    let consent = sqlx::query_scalar!(
+        r#"SELECT hr_consent_at IS NOT NULL AS "consent!" FROM users WHERE id = $1"#,
+        user_id
+    )
+    .fetch_optional(conn)
+    .await?;
+
+    // Utente inesistente (eliminato nel frattempo): nessun consenso
+    Ok(consent.unwrap_or(false))
+}
+
+/// Registra il consenso ai dati cardiaci, se non è già presente
+/// (un consenso già dato mantiene la sua data).
+pub async fn set_hr_consent_granted(conn: &mut PgConnection, user_id: i64) -> Result<(), AppError> {
+    sqlx::query!(
+        "UPDATE users SET hr_consent_at = COALESCE(hr_consent_at, NOW()) WHERE id = $1",
+        user_id
+    )
+    .execute(conn)
+    .await?;
+
+    Ok(())
+}
+
+/// Revoca il consenso ai dati cardiaci ed elimina i dati che ne dipendono:
+/// `max_hr` e `resting_hr` del profilo, `avg_hr`/`max_hr` delle attività e
+/// il riferimento al file originale (che contiene la FC).
+///
+/// Ritorna i percorsi dei file che erano referenziati: li rimuove il chiamante
+/// dopo il commit. Idempotente: ripetuta, non cambia nulla e ritorna un elenco vuoto.
+pub async fn revoke_hr_consent(
+    conn: &mut PgConnection,
+    user_id: i64,
+) -> Result<Vec<String>, AppError> {
+    sqlx::query!(
+        "UPDATE users SET hr_consent_at = NULL WHERE id = $1",
+        user_id
+    )
+    .execute(&mut *conn)
+    .await?;
+
+    sqlx::query!(
+        "UPDATE user_profiles SET max_hr = NULL, resting_hr = NULL WHERE user_id = $1",
+        user_id
+    )
+    .execute(&mut *conn)
+    .await?;
+
+    // `old` è la stessa riga vista prima dell'UPDATE: nella RETURNING di `activities`
+    // si vedrebbe già `file_path` a NULL.
+    let paths = sqlx::query_scalar!(
+        "UPDATE activities a
+         SET avg_hr = NULL, max_hr = NULL, file_path = NULL
+         FROM activities old
+         WHERE old.id = a.id AND a.user_id = $1
+           AND (a.avg_hr IS NOT NULL OR a.max_hr IS NOT NULL OR a.file_path IS NOT NULL)
+         RETURNING old.file_path",
+        user_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+
+    Ok(paths.into_iter().flatten().collect())
+}
+
 /// Crea un nuovo utente nel DB (dentro la transazione del chiamante).
 /// Riceve già la password hashata — l'hash viene fatto nel service, NON qui.
+/// Registra anche i consensi: servizio sempre (con la versione corrente dell'informativa),
+/// dati cardiaci solo se `hr_consent`.
 /// Email/username duplicati → `409 EMAIL_TAKEN` / `409 USERNAME_TAKEN`.
 pub async fn create(
     conn: &mut PgConnection,
@@ -157,19 +235,25 @@ pub async fn create(
     username: &str,
     password_hash: &str,
     role: Role,
+    hr_consent: bool,
 ) -> Result<User, AppError> {
     // `query_as!` con INSERT ... RETURNING ci restituisce direttamente l'utente creato
     let user = sqlx::query_as!(
         User,
         r#"
-        INSERT INTO users (email, username, password_hash, role, is_active, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, true, NOW(), NOW())
-        RETURNING id, email, username, password_hash, role, is_active, created_at, updated_at
+        INSERT INTO users (email, username, password_hash, role, is_active, created_at, updated_at,
+                           service_consent_at, privacy_policy_version, hr_consent_at)
+        VALUES ($1, $2, $3, $4, true, NOW(), NOW(),
+                NOW(), $5, CASE WHEN $6 THEN NOW() END)
+        RETURNING id, email, username, password_hash, role, is_active, created_at, updated_at,
+                  service_consent_at, privacy_policy_version, hr_consent_at
         "#,
         email,
         username,
         password_hash,
-        role.as_str()
+        role.as_str(),
+        PRIVACY_POLICY_VERSION,
+        hr_consent
     )
     .fetch_one(conn)
     .await

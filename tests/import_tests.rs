@@ -198,6 +198,69 @@ async fn upload_fit_imports_activity(pool: PgPool) {
     assert_eq!(activity["calories"], 150);
 }
 
+/// Senza consenso ai dati cardiaci: FC azzerata e file originale non conservato.
+#[sqlx::test]
+async fn import_without_hr_consent_drops_hr_and_file(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (user_id, token) = app
+        .register_without_hr_consent("athlete@example.com", "athlete", "athlete")
+        .await;
+
+    let result = import(&app, &token, &[("ride.fit", RIDE_FIT.to_vec())]).await;
+    let ride = item(&result, "ride.fit");
+    assert_eq!(ride["status"], "imported", "{result}");
+    let id = ride["activity_id"].as_i64().unwrap();
+
+    let (status, body) = app
+        .request(Method::GET, "/api/activities", Some(&token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let activity = &body["items"][0];
+    assert_eq!(activity["id"].as_i64(), Some(id));
+    assert!(activity["avg_hr"].is_null(), "{activity}");
+    assert!(activity["max_hr"].is_null(), "{activity}");
+    // Le altre metriche restano
+    assert_eq!(activity["avg_power_w"], 205);
+    assert_eq!(activity["distance_m"], 7500.0);
+
+    let file_path: Option<String> =
+        sqlx::query_scalar("SELECT file_path FROM activities WHERE id = $1")
+            .bind(id)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+    assert_eq!(file_path, None);
+
+    let user_dir = app.upload_dir.path().join(user_id.to_string());
+    let stored = std::fs::read_dir(&user_dir)
+        .map(|entries| entries.count())
+        .unwrap_or(0);
+    assert_eq!(stored, 0, "file salvato senza consenso in {user_dir:?}");
+}
+
+/// Senza file salvato la deduplica per hash funziona comunque (l'hash è in DB).
+#[sqlx::test]
+async fn reimport_without_hr_consent_is_duplicate(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (_, token) = app
+        .register_without_hr_consent("athlete@example.com", "athlete", "athlete")
+        .await;
+
+    let first = import(&app, &token, &[("ride.fit", RIDE_FIT.to_vec())]).await;
+    let id = item(&first, "ride.fit")["activity_id"].as_i64().unwrap();
+
+    let second = import(&app, &token, &[("ride.fit", RIDE_FIT.to_vec())]).await;
+    let dup = item(&second, "ride.fit");
+    assert_eq!(dup["status"], "duplicate", "{second}");
+    assert_eq!(dup["activity_id"].as_i64(), Some(id));
+
+    let (status, body) = app
+        .request(Method::GET, "/api/activities", Some(&token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["items"].as_array().unwrap().len(), 1, "{body}");
+}
+
 /// La stessa attività da FIT e TCX (inizio a +30 s) è un duplicato.
 #[sqlx::test]
 async fn same_activity_fit_and_tcx_is_duplicate(pool: PgPool) {
@@ -508,14 +571,27 @@ async fn insert_same_hash_reports_duplicate_file(pool: PgPool) {
 
     let activity = parse(FileFormat::Gpx, RUN_GPX).unwrap();
     let sha = "a".repeat(64);
-    activity_repository::insert(&pool, user_id, &activity, FileFormat::Gpx, "x/a.gpx", &sha)
-        .await
-        .unwrap();
+    activity_repository::insert(
+        &pool,
+        user_id,
+        &activity,
+        FileFormat::Gpx,
+        Some("x/a.gpx"),
+        &sha,
+    )
+    .await
+    .unwrap();
 
-    let err =
-        activity_repository::insert(&pool, user_id, &activity, FileFormat::Gpx, "x/a.gpx", &sha)
-            .await
-            .unwrap_err();
+    let err = activity_repository::insert(
+        &pool,
+        user_id,
+        &activity,
+        FileFormat::Gpx,
+        Some("x/a.gpx"),
+        &sha,
+    )
+    .await
+    .unwrap_err();
     match err {
         AppError::Coded { status, code, .. } => {
             assert_eq!(status, StatusCode::CONFLICT);

@@ -358,6 +358,31 @@ async fn athlete_cannot_list_other_athlete(pool: PgPool) {
     assert_eq!(body["code"], "ATHLETE_ACCESS_DENIED");
 }
 
+/// Un'attività importata senza consenso cardiaco non ha file: l'eliminazione funziona.
+#[sqlx::test]
+async fn delete_activity_without_file_succeeds(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (_, token) = app
+        .register_without_hr_consent("athlete@example.com", "athlete", "athlete")
+        .await;
+    let activity_id = import(&app, &token, &[("run.gpx", RUN_GPX.to_vec())]).await[0];
+
+    let file_path: Option<String> =
+        sqlx::query_scalar("SELECT file_path FROM activities WHERE id = $1")
+            .bind(activity_id)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+    assert_eq!(file_path, None);
+
+    let uri = format!("/api/activities/{activity_id}");
+    let (status, body) = app.request(Method::DELETE, &uri, Some(&token), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (status, body) = app.request(Method::DELETE, &uri, Some(&token), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
 #[sqlx::test]
 async fn delete_own_activity_removes_file(pool: PgPool) {
     let app = common::test_app(pool);

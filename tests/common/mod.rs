@@ -15,6 +15,7 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use rust_postgre::email::{Email, Mailer};
+use rust_postgre::privacy::PRIVACY_POLICY_VERSION;
 use rust_postgre::{AppState, build_router};
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
@@ -127,8 +128,31 @@ impl TestApp {
         (status, value)
     }
 
-    /// Registra un utente con `TEST_PASSWORD` e ritorna `(id, token)`.
+    /// Registra un utente con `TEST_PASSWORD` (con consenso ai dati cardiaci) e ritorna
+    /// `(id, token)`.
     pub async fn register(&self, email: &str, username: &str, role: &str) -> (i64, String) {
+        self.register_with_consent(email, username, role, true)
+            .await
+    }
+
+    /// Come `register`, ma senza il consenso ai dati cardiaci.
+    pub async fn register_without_hr_consent(
+        &self,
+        email: &str,
+        username: &str,
+        role: &str,
+    ) -> (i64, String) {
+        self.register_with_consent(email, username, role, false)
+            .await
+    }
+
+    async fn register_with_consent(
+        &self,
+        email: &str,
+        username: &str,
+        role: &str,
+        hr_consent: bool,
+    ) -> (i64, String) {
         let (status, body) = self
             .request(
                 Method::POST,
@@ -139,6 +163,9 @@ impl TestApp {
                     "username": username,
                     "password": TEST_PASSWORD,
                     "role": role,
+                    "service_consent": true,
+                    "hr_consent": hr_consent,
+                    "privacy_policy_version": PRIVACY_POLICY_VERSION,
                 })),
             )
             .await;

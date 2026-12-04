@@ -95,7 +95,7 @@ pub async fn insert<'e>(
     user_id: i64,
     a: &ParsedActivity,
     format: FileFormat,
-    file_path: &str,
+    file_path: Option<&str>,
     sha: &str,
 ) -> Result<i64, AppError> {
     let result = sqlx::query_scalar!(
@@ -220,12 +220,13 @@ pub async fn count<'e>(
 
 /// Elimina l'attività se appartiene all'utente e ne ritorna il `file_path`.
 ///
-/// `None` se l'attività non esiste o è di un altro utente (indistinguibili).
+/// Il `None` esterno indica che l'attività non esiste o è di un altro utente
+/// (indistinguibili); il `None` interno un'attività senza file originale conservato.
 pub async fn delete_owned<'e>(
     executor: impl PgExecutor<'e>,
     id: i64,
     user_id: i64,
-) -> Result<Option<String>, AppError> {
+) -> Result<Option<Option<String>>, AppError> {
     let path = sqlx::query_scalar!(
         "DELETE FROM activities WHERE id = $1 AND user_id = $2 RETURNING file_path",
         id,
