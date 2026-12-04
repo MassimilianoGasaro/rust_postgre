@@ -479,3 +479,185 @@ async fn patch_me_other_fields_without_hr_consent_work(pool: PgPool) {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["profile"]["weight_kg"], 70.0);
 }
+
+// ── Consenso ai dati cardiaci ────────────────────────────────────────────
+
+/// FIT sintetico con FC media 132 e massima 155.
+const RIDE_FIT: &[u8] = include_bytes!("fixtures/ride.fit");
+
+/// `PUT /api/users/me/hr-consent` con il valore indicato.
+async fn put_hr_consent(
+    app: &common::TestApp,
+    token: &str,
+    consent: bool,
+) -> (StatusCode, serde_json::Value) {
+    app.request(
+        Method::PUT,
+        "/api/users/me/hr-consent",
+        Some(token),
+        Some(json!({ "consent": consent })),
+    )
+    .await
+}
+
+/// Importa `ride.fit` e ritorna l'id dell'attività.
+async fn import_ride(app: &common::TestApp, token: &str) -> i64 {
+    let (status, body) = app.upload(token, &[("ride.fit", RIDE_FIT.to_vec())]).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let result = app.wait_import(token, body["id"].as_i64().unwrap()).await;
+    assert_eq!(result["items"][0]["status"], "imported", "{result}");
+    result["items"][0]["activity_id"].as_i64().unwrap()
+}
+
+#[sqlx::test]
+async fn revoke_hr_consent_deletes_hr_data_and_files(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (_, token) = app.register("a@example.com", "atleta", "athlete").await;
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            "/api/users/me",
+            Some(&token),
+            Some(json!({ "max_hr": 190, "resting_hr": 50 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let activity_id = import_ride(&app, &token).await;
+
+    let file_path: String = sqlx::query_scalar("SELECT file_path FROM activities WHERE id = $1")
+        .bind(activity_id)
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    let file = app.upload_dir.path().join(&file_path);
+    assert!(file.exists(), "il file originale dovrebbe esistere");
+
+    let (status, body) = put_hr_consent(&app, &token, false).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["hr_consent"], false);
+    assert!(body["profile"]["max_hr"].is_null(), "{body}");
+    assert!(body["profile"]["resting_hr"].is_null(), "{body}");
+
+    let (_, me) = app
+        .request(Method::GET, "/api/users/me", Some(&token), None)
+        .await;
+    assert_eq!(me["hr_consent"], false);
+    assert!(me["profile"]["max_hr"].is_null());
+    assert!(me["profile"]["resting_hr"].is_null());
+
+    let (_, list) = app
+        .request(Method::GET, "/api/activities", Some(&token), None)
+        .await;
+    let activity = &list["items"][0];
+    assert_eq!(activity["id"].as_i64(), Some(activity_id));
+    assert!(activity["avg_hr"].is_null(), "{activity}");
+    assert!(activity["max_hr"].is_null(), "{activity}");
+    // Le altre metriche restano
+    assert_eq!(activity["avg_power_w"], 205);
+
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT file_path FROM activities WHERE id = $1")
+            .bind(activity_id)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, None);
+    assert!(!file.exists(), "il file originale doveva essere eliminato");
+}
+
+#[sqlx::test]
+async fn revoke_hr_consent_twice_is_ok(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (_, token) = app.register("a@example.com", "atleta", "athlete").await;
+
+    let (status, body) = put_hr_consent(&app, &token, false).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["hr_consent"], false);
+    let (status, body) = put_hr_consent(&app, &token, false).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["hr_consent"], false);
+}
+
+#[sqlx::test]
+async fn grant_hr_consent_enables_hr_on_next_import(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (_, token) = app
+        .register_without_hr_consent("a@example.com", "atleta", "athlete")
+        .await;
+
+    let (status, body) = put_hr_consent(&app, &token, true).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["hr_consent"], true);
+
+    let activity_id = import_ride(&app, &token).await;
+    let (_, list) = app
+        .request(Method::GET, "/api/activities", Some(&token), None)
+        .await;
+    assert_eq!(list["items"][0]["avg_hr"], 132, "{list}");
+    assert_eq!(list["items"][0]["max_hr"], 155, "{list}");
+
+    let file_path: Option<String> =
+        sqlx::query_scalar("SELECT file_path FROM activities WHERE id = $1")
+            .bind(activity_id)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+    let file_path = file_path.expect("file_path atteso dopo il consenso");
+    assert!(app.upload_dir.path().join(file_path).exists());
+}
+
+#[sqlx::test]
+async fn coach_sees_no_hr_after_athlete_revokes(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (athlete_id, athlete_token) = app.register("a@example.com", "atleta", "athlete").await;
+    let (_, coach_token) = app.register("c@example.com", "allenatore", "coach").await;
+    let (status, link) = app
+        .request(
+            Method::POST,
+            "/api/coach-links",
+            Some(&athlete_token),
+            Some(json!({ "coach": "allenatore" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{link}");
+    let (status, body) = app
+        .request(
+            Method::POST,
+            &format!("/api/coach-links/{}/accept", link["id"]),
+            Some(&coach_token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    import_ride(&app, &athlete_token).await;
+
+    let uri = format!("/api/activities?athlete_id={athlete_id}");
+    let (_, before) = app
+        .request(Method::GET, &uri, Some(&coach_token), None)
+        .await;
+    assert_eq!(before["items"][0]["avg_hr"], 132, "{before}");
+
+    let (status, body) = put_hr_consent(&app, &athlete_token, false).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, after) = app
+        .request(Method::GET, &uri, Some(&coach_token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    assert!(after["items"][0]["avg_hr"].is_null(), "{after}");
+    assert!(after["items"][0]["max_hr"].is_null(), "{after}");
+}
+
+#[sqlx::test]
+async fn hr_consent_requires_auth(pool: PgPool) {
+    let app = common::test_app(pool);
+    let (status, body) = app
+        .request(
+            Method::PUT,
+            "/api/users/me/hr-consent",
+            None,
+            Some(json!({ "consent": false })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+}

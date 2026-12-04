@@ -362,8 +362,9 @@ async fn import_file(ctx: &ImportContext, file: InputFile) -> Result<Outcome, Ap
         return Ok(Outcome::Duplicate(id));
     }
 
-    // Consenso ai dati cardiaci letto sotto il lock utente: una revoca concorrente
-    // prende lo stesso lock, quindi non può passare tra questo controllo e l'inserimento.
+    // Consenso ai dati cardiaci letto sotto il lock per utente (advisory lock): la
+    // revoca del consenso prende lo stesso lock, quindi import e revoca non procedono
+    // insieme e la revoca non può passare tra questo controllo e l'inserimento.
     // Senza consenso la FC non si salva e il file originale (che la contiene) non si conserva.
     let file_path = if user_repository::hr_consent_of(&mut tx, ctx.user_id).await? {
         let path = storage::save(&ctx.upload_dir, ctx.user_id, &sha, format, &bytes)

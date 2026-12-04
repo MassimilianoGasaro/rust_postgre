@@ -155,7 +155,9 @@ pub async fn language_of(pool: &PgPool, user_id: i64) -> Result<String, AppError
 /// `true` se l'utente ha dato il consenso al trattamento dei dati cardiaci.
 ///
 /// Prende la connessione della transazione del chiamante, così la lettura avviene
-/// dopo il lock utente (vedi `activity_repository::lock_user_for_import`).
+/// dopo il lock per utente (vedi `activity_repository::lock_user_for_import`): sia
+/// l'import sia la revoca del consenso prendono lo stesso advisory lock, quindi
+/// non possono procedere insieme per lo stesso utente.
 pub async fn hr_consent_of(conn: &mut PgConnection, user_id: i64) -> Result<bool, AppError> {
     let consent = sqlx::query_scalar!(
         r#"SELECT hr_consent_at IS NOT NULL AS "consent!" FROM users WHERE id = $1"#,
@@ -166,6 +168,59 @@ pub async fn hr_consent_of(conn: &mut PgConnection, user_id: i64) -> Result<bool
 
     // Utente inesistente (eliminato nel frattempo): nessun consenso
     Ok(consent.unwrap_or(false))
+}
+
+/// Registra il consenso ai dati cardiaci, se non è già presente
+/// (un consenso già dato mantiene la sua data).
+pub async fn set_hr_consent_granted(conn: &mut PgConnection, user_id: i64) -> Result<(), AppError> {
+    sqlx::query!(
+        "UPDATE users SET hr_consent_at = COALESCE(hr_consent_at, NOW()) WHERE id = $1",
+        user_id
+    )
+    .execute(conn)
+    .await?;
+
+    Ok(())
+}
+
+/// Revoca il consenso ai dati cardiaci ed elimina i dati che ne dipendono:
+/// `max_hr` e `resting_hr` del profilo, `avg_hr`/`max_hr` delle attività e
+/// il riferimento al file originale (che contiene la FC).
+///
+/// Ritorna i percorsi dei file che erano referenziati: li rimuove il chiamante
+/// dopo il commit. Idempotente: ripetuta, non cambia nulla e ritorna un elenco vuoto.
+pub async fn revoke_hr_consent(
+    conn: &mut PgConnection,
+    user_id: i64,
+) -> Result<Vec<String>, AppError> {
+    sqlx::query!(
+        "UPDATE users SET hr_consent_at = NULL WHERE id = $1",
+        user_id
+    )
+    .execute(&mut *conn)
+    .await?;
+
+    sqlx::query!(
+        "UPDATE user_profiles SET max_hr = NULL, resting_hr = NULL WHERE user_id = $1",
+        user_id
+    )
+    .execute(&mut *conn)
+    .await?;
+
+    // `old` è la stessa riga vista prima dell'UPDATE: nella RETURNING di `activities`
+    // si vedrebbe già `file_path` a NULL.
+    let paths = sqlx::query_scalar!(
+        "UPDATE activities a
+         SET avg_hr = NULL, max_hr = NULL, file_path = NULL
+         FROM activities old
+         WHERE old.id = a.id AND a.user_id = $1
+         RETURNING old.file_path",
+        user_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+
+    Ok(paths.into_iter().flatten().collect())
 }
 
 /// Crea un nuovo utente nel DB (dentro la transazione del chiamante).

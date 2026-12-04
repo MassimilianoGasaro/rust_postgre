@@ -145,6 +145,7 @@ Tutte le route sono sotto il prefisso `/api`. Le route protette richiedono l'hea
 | GET | `/api/users/me` | atleta, coach | Account e profilo dell'utente autenticato, con `hr_consent` (consenso ai dati cardiaci) e `privacy_policy_version` (informativa accettata, `null` per gli account precedenti ai consensi) |
 | PATCH | `/api/users/me` | atleta, coach | Aggiornamento parziale di account e profilo (campo assente = invariato); per cambiare `email` o `password` serve `current_password`; impostare `max_hr` o `resting_hr` richiede il consenso ai dati cardiaci (`400 HR_CONSENT_REQUIRED`), azzerarli è sempre permesso |
 | DELETE | `/api/users/me` | atleta, coach | Elimina il proprio account (204); body `{"current_password": "..."}` |
+| PUT | `/api/users/me/hr-consent` | atleta, coach | Dà o revoca il consenso ai dati cardiaci; body `{"consent": true}` o `{"consent": false}`, risponde 200 con l'account aggiornato. La revoca (idempotente) elimina `max_hr` e `resting_hr` del profilo, `avg_hr`/`max_hr` di tutte le attività e i file originali importati; da quel momento gli import non salvano più la FC né il file |
 | POST | `/api/coach-links` | atleta | L'atleta richiede il collegamento a un coach |
 | GET | `/api/coach-links?status=` | atleta, coach | Elenco dei propri link (atleta) o di quelli ricevuti (coach), filtrabile per stato |
 | POST | `/api/coach-links/:id/accept` | coach | Il coach accetta una richiesta in attesa |

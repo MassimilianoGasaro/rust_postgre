@@ -105,3 +105,10 @@ pub struct UpdateMeRequest {
 pub struct DeleteMeRequest {
     pub current_password: String,
 }
+
+/// Dati per PUT `/users/me/hr-consent`: `true` dà il consenso ai dati cardiaci,
+/// `false` lo revoca (ed elimina i dati cardiaci già salvati).
+#[derive(Debug, Deserialize)]
+pub struct HrConsentRequest {
+    pub consent: bool,
+}

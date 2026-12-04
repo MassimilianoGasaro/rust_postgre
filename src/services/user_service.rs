@@ -4,6 +4,7 @@
 /// - Lettura di account + profilo
 /// - Aggiornamento parziale (con validazioni e re-hash della password)
 /// - Eliminazione dell'account e dei file dell'utente
+/// - Consenso ai dati cardiaci (concessione e revoca)
 ///
 /// Principio: il service è l'unico posto dove si prende la "decisione".
 /// Il repository esegue solo SQL, il controller gestisce solo HTTP.
@@ -15,11 +16,12 @@ use sqlx::PgPool;
 use crate::dto::user::{DeleteMeRequest, MeResponse, ProfileDto, UpdateMeRequest};
 use crate::errors::AppError;
 use crate::models::user::{ProfileUpdate, Role, User};
-use crate::repositories::user_repository;
+use crate::repositories::{activity_repository, user_repository};
 use crate::services::auth_service::{
     hash_password, invalid_credentials, validate_email, validate_password, validate_username,
     validation_error, verify_password,
 };
+use crate::storage;
 
 /// Lingue supportate.
 const LANGUAGES: [&str; 2] = ["it", "en"];
@@ -223,4 +225,38 @@ pub async fn delete_me(
             Err(AppError::Internal("Errore interno del server".to_string()))
         }
     }
+}
+
+/// Dà (`true`) o revoca (`false`) il consenso ai dati cardiaci.
+///
+/// La revoca elimina i dati cardiaci già salvati: FC del profilo, FC delle
+/// attività e file originali. Ripetere la stessa operazione non dà errore.
+pub async fn set_hr_consent(
+    pool: &PgPool,
+    upload_dir: &Path,
+    user_id: i64,
+    consent: bool,
+) -> Result<MeResponse, AppError> {
+    let mut tx = pool.begin().await?;
+    if consent {
+        user_repository::set_hr_consent_granted(&mut tx, user_id).await?;
+        tx.commit().await?;
+    } else {
+        // Primo statement della transazione: lo stesso lock per utente (advisory lock,
+        // non un lock di riga) preso dall'import. Import e revoca sono così mutuamente
+        // esclusivi: un import in corso o termina prima, o parte dopo la revoca e
+        // vede già il consenso tolto.
+        activity_repository::lock_user_for_import(&mut *tx, user_id).await?;
+        let paths = user_repository::revoke_hr_consent(&mut tx, user_id).await?;
+        tx.commit().await?;
+
+        // Dopo il commit: un errore sul file lascia al più un orfano su disco,
+        // non deve far fallire la revoca (i dati nel DB sono già stati azzerati).
+        for path in paths {
+            if let Err(e) = storage::remove(upload_dir, &path).await {
+                tracing::warn!(user_id, "Rimozione del file {path} fallita: {e}");
+            }
+        }
+    }
+    build_me(pool, user_id).await
 }
