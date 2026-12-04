@@ -92,8 +92,11 @@ pub async fn delete(
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Attività {id} non trovata")))?;
 
-    // Il file si rimuove solo se nessun'altra attività lo referenzia
-    remove_file_if_unreferenced(pool, upload_dir, &file_path).await;
+    // Il file (assente se importata senza consenso cardiaco) si rimuove solo se
+    // nessun'altra attività lo referenzia
+    if let Some(file_path) = file_path {
+        remove_file_if_unreferenced(pool, upload_dir, &file_path).await;
+    }
     Ok(())
 }
 

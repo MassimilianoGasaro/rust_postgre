@@ -19,14 +19,19 @@ pub struct LoginRequest {
 }
 
 /// Dati ricevuti dal client per la registrazione.
-/// Un ruolo sconosciuto (o assente) fa fallire la deserializzazione
+/// Un ruolo sconosciuto o un `service_consent` assente fanno fallire la deserializzazione
 /// → `400 VALIDATION_FAILED` tramite `AppJson`.
+/// `hr_consent` (dati cardiaci) è facoltativo: se assente vale `false`.
 #[derive(Debug, Deserialize)]
 pub struct RegisterRequest {
     pub email: String,
     pub username: String,
     pub password: String,
     pub role: Role,
+    pub service_consent: bool,
+    #[serde(default)]
+    pub hr_consent: bool,
+    pub privacy_policy_version: String,
 }
 
 /// Richiesta del link di reset della password.

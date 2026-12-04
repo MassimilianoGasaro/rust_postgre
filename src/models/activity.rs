@@ -30,8 +30,9 @@ pub struct Activity {
     pub calories: Option<i32>,
     /// `fit`, `gpx` o `tcx`
     pub file_format: String,
-    /// Percorso del file originale, relativo a `UPLOAD_DIR`
-    pub file_path: String,
+    /// Percorso del file originale, relativo a `UPLOAD_DIR`; `None` se non conservato
+    /// (import senza consenso al trattamento dei dati cardiaci)
+    pub file_path: Option<String>,
     pub file_sha256: String,
     pub created_at: DateTime<Utc>,
 }

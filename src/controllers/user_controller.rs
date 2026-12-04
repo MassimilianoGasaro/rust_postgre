@@ -7,10 +7,11 @@
 ///   GET    /users/me → account + profilo
 ///   PATCH  /users/me → aggiornamento parziale
 ///   DELETE /users/me → eliminazione dell'account (richiede la password attuale)
+///   PUT    /users/me/hr-consent → dà o revoca il consenso ai dati cardiaci
 use axum::{Json, extract::State, http::StatusCode};
 
 use crate::AppState;
-use crate::dto::user::{DeleteMeRequest, MeResponse, UpdateMeRequest};
+use crate::dto::user::{DeleteMeRequest, HrConsentRequest, MeResponse, UpdateMeRequest};
 use crate::errors::AppError;
 use crate::extractors::AppJson;
 use crate::middleware::AuthUser;
@@ -55,4 +56,18 @@ pub async fn delete_me(
 
     // 204 No Content — operazione riuscita, nessun body da restituire
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// PUT /users/me/hr-consent
+///
+/// Body: {"consent": true|false}. Con `false` elimina FC del profilo, FC delle
+/// attività e file originali. Restituisce l'account aggiornato.
+pub async fn set_hr_consent(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    AppJson(req): AppJson<HrConsentRequest>,
+) -> Result<Json<MeResponse>, AppError> {
+    let me =
+        user_service::set_hr_consent(&state.pool, &state.upload_dir, auth.id, req.consent).await?;
+    Ok(Json(me))
 }

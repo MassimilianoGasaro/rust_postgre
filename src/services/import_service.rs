@@ -36,7 +36,7 @@ use crate::middleware::AuthUser;
 use crate::models::import::ItemStatus;
 use crate::parsing::archive::{ArchiveLimits, Expanded, InputFile, expand_upload};
 use crate::parsing::parse;
-use crate::repositories::{activity_repository, import_repository};
+use crate::repositories::{activity_repository, import_repository, user_repository};
 use crate::services::{activity_service, planned_workout_service};
 use crate::storage;
 
@@ -336,7 +336,7 @@ async fn import_file(ctx: &ImportContext, file: InputFile) -> Result<Outcome, Ap
     })
     .await
     .map_err(|e| AppError::Internal(format!("parsing: {e}")))?;
-    let activity = match parsed {
+    let mut activity = match parsed {
         Ok(activity) => activity,
         Err(e) => return Ok(Outcome::Failed(e.code())),
     };
@@ -362,9 +362,20 @@ async fn import_file(ctx: &ImportContext, file: InputFile) -> Result<Outcome, Ap
         return Ok(Outcome::Duplicate(id));
     }
 
-    let file_path = storage::save(&ctx.upload_dir, ctx.user_id, &sha, format, &bytes)
-        .await
-        .map_err(|e| AppError::Internal(format!("salvataggio file: {e}")))?;
+    // Consenso ai dati cardiaci letto sotto il lock per utente (advisory lock): la
+    // revoca del consenso prende lo stesso lock, quindi import e revoca non procedono
+    // insieme e la revoca non può passare tra questo controllo e l'inserimento.
+    // Senza consenso la FC non si salva e il file originale (che la contiene) non si conserva.
+    let file_path = if user_repository::hr_consent_of(&mut tx, ctx.user_id).await? {
+        let path = storage::save(&ctx.upload_dir, ctx.user_id, &sha, format, &bytes)
+            .await
+            .map_err(|e| AppError::Internal(format!("salvataggio file: {e}")))?;
+        Some(path)
+    } else {
+        activity.avg_hr = None;
+        activity.max_hr = None;
+        None
+    };
 
     // Con il lock la violazione di unicità non dovrebbe verificarsi; se accade
     // comunque (es. inserimento fuori da questo flusso) è un duplicato.
@@ -373,7 +384,7 @@ async fn import_file(ctx: &ImportContext, file: InputFile) -> Result<Outcome, Ap
         ctx.user_id,
         &activity,
         format,
-        &file_path,
+        file_path.as_deref(),
         &sha,
     )
     .await
@@ -408,8 +419,14 @@ async fn import_file(ctx: &ImportContext, file: InputFile) -> Result<Outcome, Ap
         }
         Err(e) => {
             // Inserimento o commit falliti: il file appena salvato non deve restare orfano
-            activity_service::remove_file_if_unreferenced(&ctx.pool, &ctx.upload_dir, &file_path)
+            if let Some(file_path) = &file_path {
+                activity_service::remove_file_if_unreferenced(
+                    &ctx.pool,
+                    &ctx.upload_dir,
+                    file_path,
+                )
                 .await;
+            }
             Err(e)
         }
     }
