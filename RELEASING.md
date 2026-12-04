@@ -230,3 +230,46 @@ git switch -c hotfix/descrizione-breve
 | `git show vX.Y.Z` | dettagli del tag e del commit |
 | `git log --oneline v0.1.0..v0.2.0` | cosa è cambiato tra due versioni |
 | `git switch --detach vX.Y.Z` | guarda il codice di una versione (poi `git switch develop`) |
+
+### Allineare i branch locali e remoti
+
+| Comando | A cosa serve |
+|---|---|
+| `git fetch --prune` | scarica le novità da GitHub senza toccare i tuoi branch, e dimentica i branch remoti eliminati su GitHub |
+| `git branch -vv` | per ogni branch locale: quale branch remoto segue, quanti commit è avanti (`ahead`) o indietro (`behind`); `gone` indica che su GitHub è stato eliminato |
+| `git status -sb` | lo stesso, solo per il branch corrente |
+| `git log --oneline origin/develop..develop` | commit locali non ancora pushati |
+| `git log --oneline develop..origin/develop` | commit su GitHub non ancora scaricati |
+| `git pull --ff-only` | aggiorna il branch corrente; si ferma invece di creare un merge se locale e remoto hanno commit diversi |
+| `git fetch origin main:main` | aggiorna `main` locale senza passarci sopra (solo se è indietro; non vale per il branch corrente) |
+| `git push -u origin <branch>` | primo push di un branch nuovo, collegandolo a quello remoto |
+| `git branch --merged develop` | branch locali già uniti in `develop`, che si possono eliminare |
+| `git branch -d <branch>` | elimina un branch locale già unito (`-D` lo elimina anche se non unito) |
+| `git push origin --delete <branch>` | elimina un branch su GitHub |
+| `git config --global fetch.prune true` | fa sì che ogni `fetch` e `pull` faccia anche `--prune` |
+
+Pulizia tipica dopo il merge di una Pull Request:
+
+```
+git switch develop
+git fetch --prune
+git pull --ff-only
+git branch -vv
+git branch -d feature/nome
+```
+
+`git branch -vv` mostra con `gone` i branch eliminati su GitHub: eliminali in locale con
+`git branch -d`.
+
+Se un branch locale protetto (`develop`, `main`) ha commit che GitHub non ha e vanno scartati,
+riportalo identico a GitHub:
+
+```
+git switch develop
+git fetch
+git reset --hard origin/develop
+```
+
+Attenzione: `reset --hard` cancella i commit locali non pushati e le modifiche non salvate di
+quel branch. Prima controlla cosa perdi con `git log --oneline origin/develop..develop` e
+`git status`.
